@@ -157,7 +157,7 @@ static void customize(Material &m,const char *path,const double *changes,double 
         for (int c=0;c<3;c++) for (int i=0;i<n;i++) for (int j=0;j<81;j++)
             terms[c*n+i][j]=pow(10.,-film.dye[c][j]*ceiling[c]*i/(n-1));
         double *trans = m.paper ? m.transmission->data() : nullptr;
-        parallel(n*n*n,1024,[&](int first,int last) {
+        pad::parallelFor(n*n*n,1024,[&](int first,int last) {
             for (int i=first;i<last;i++) {
                 auto &a=terms[i/(n*n)], &b=terms[n+(i/n)%n], &d=terms[2*n+i%n];
                 V xyz{};
@@ -172,6 +172,7 @@ static void customize(Material &m,const char *path,const double *changes,double 
     };
     grid(m.paper?33:m.grid,m.display);
     if (!m.paper && !m.fine.empty()) grid(81,m.fine);
+    m.optLabRev = Material::nextOptLabRev();
 }
 }
 

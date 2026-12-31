@@ -67,6 +67,7 @@ CORE_LIB="$MAC_WORK/libFilmComputerCore.a"
 CORE_HEADERS=(
     "$CORE_DIR/Bridge.h"
     "$CORE_DIR/Material.hpp"
+    "$CORE_DIR/ThreadPool.hpp"
     "$CORE_DIR/OpticalLabCore.hpp"
     "$CORE_DIR/Scene.hpp"
     "$CORE_DIR/Draft.hpp"

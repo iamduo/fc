@@ -20,6 +20,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import studio.filmcomputer.android.AppViewModel
 import studio.filmcomputer.android.core.*
@@ -269,6 +270,15 @@ internal suspend fun <T> ScanState.render(block: suspend () -> T?): T? {
     catch (failure: Exception) { message(failure.message ?: "Could not render Finish preview"); null }
 }
 
+private data class ScanRenderRequest(
+    val edit: Edit,
+    val decision: Decision,
+    val mask: Int,
+    val clipping: Boolean,
+    val adjusting: Boolean,
+    val inspect: Boolean,
+)
+
 @Composable
 private fun ScanRendering(engine: DarkroomEngine, frame: Frame, state: ScanState) {
     LaunchedEffect(frame) {
@@ -313,15 +323,35 @@ private fun ScanRendering(engine: DarkroomEngine, frame: Frame, state: ScanState
     val clipping = state.clipping
     val adjusting = state.adjusting
     val inspect = state.tab == ScanTab.INSPECT || state.tab == ScanTab.TONE
-    LaunchedEffect(edit, decision, mask, clipping, adjusting, inspect) {
-        if (adjusting) delay(28)
-        val result = state.render {
-            engine.renderScanPreview(frame, edit, decision, if (adjusting) 640 else 1200, clipping, mask, inspect)
+    val renderReq = ScanRenderRequest(edit, decision, mask, clipping, adjusting, inspect)
+    val channel = remember(frame.id) { Channel<ScanRenderRequest>(Channel.CONFLATED) }
+    LaunchedEffect(renderReq) {
+        channel.trySend(renderReq)
+    }
+    // Conflated consumer loop: never starves on 60–120 Hz touchscreens, keeps at most
+    // one Finish render in flight while skipping heavy waveform/vectorscope work mid-drag,
+    // and immediately settles at 1200 px + full scopes on release.
+    LaunchedEffect(frame.id) {
+        for (req in channel) {
+            val includeScopes = req.inspect && !req.adjusting
+            val result = state.render {
+                engine.renderScanPreview(
+                    frame, req.edit, req.decision,
+                    maxEdge = if (req.adjusting) 640 else 1200,
+                    clipping = req.clipping,
+                    maskZone = req.mask,
+                    includeScopes = includeScopes,
+                )
+            }
+            if (result != null) {
+                state.previewBitmap = result.bitmap
+                state.clippingStats = result.clipping
+                if (result.scopes != null || !req.inspect) {
+                    state.scopes = result.scopes
+                }
+            } else if (!req.adjusting) {
+                state.message("Could not render this output")
+            }
         }
-        if (result != null) {
-            state.previewBitmap = result.bitmap
-            state.clippingStats = result.clipping
-            state.scopes = result.scopes
-        } else if (!adjusting) state.message("Could not render this output")
     }
 }

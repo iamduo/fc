@@ -1,5 +1,6 @@
 #pragma once
 #include "Bridge.h"
+#include "ThreadPool.hpp"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -140,18 +141,7 @@ struct Material {
     streamoff draftOffset = 0;
 
     template<class Fn> static void parallelWork(int n, int chunk, Fn fn) {
-        unsigned hw = max(1u, min(8u, thread::hardware_concurrency()));
-        if (n <= chunk || hw <= 1) { fn(0, n); return; }
-        int workers = min<int>(hw, (n + chunk - 1) / chunk);
-        vector<thread> pool;
-        pool.reserve(workers - 1);
-        for (int t = 1; t < workers; t++) {
-            int first = int((long long)n * t / workers);
-            int last = int((long long)n * (t + 1) / workers);
-            pool.emplace_back([&, first, last]() { fn(first, last); });
-        }
-        fn(0, int((long long)n / workers));
-        for (auto &th : pool) th.join();
+        pad::parallelFor(n, chunk, fn);
     }
 
     void buildTransmission() {
@@ -1090,6 +1080,7 @@ struct Material {
         return out;
     }
     void applyLabTiming(const double sceneWB[3]) {
+        optLabRev = nextOptLabRev();
         optLabHasSceneWB = 1;
         copy_n(sceneWB, 3, optLabSceneWB);
         V grayScene{0.18 * sceneWB[0], 0.18 * sceneWB[1], 0.18 * sceneWB[2]};

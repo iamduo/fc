@@ -144,9 +144,26 @@ class DarkroomEngine(
 
     fun deleteFrameCaches(frameId: String) {
         cameraProfileCache.remove(frameId)
+        meterCache.keys.filter { it.frameId == frameId }.forEach { meterCache.remove(it) }
+        val closedHandles = mutableSetOf<Long>()
         synchronized(workingCache) {
             workingCache.keys.filter { it.frameId == frameId }.forEach { key ->
-                workingCache.remove(key)?.raster?.close()
+                workingCache.remove(key)?.raster?.let {
+                    closedHandles.add(it.handle)
+                    it.close()
+                }
+            }
+        }
+        if (closedHandles.isNotEmpty()) {
+            synchronized(cpuPreviewLock) {
+                val it = cpuPreviews.entries.iterator()
+                while (it.hasNext()) {
+                    val entry = it.next()
+                    if (entry.key.rasterHandle in closedHandles) {
+                        NativeEngine.nativeCpuPreviewClose(entry.value.handle)
+                        it.remove()
+                    }
+                }
             }
         }
         workingCacheDir.listFiles { file -> file.name.startsWith("$frameId-") && file.extension == "fcr" }
@@ -241,6 +258,45 @@ class DarkroomEngine(
         val asymDir: Boolean = false,
         val twoPopGrain: Boolean = false,
     )
+    private data class TimedStockKey(
+        val base: StockKey,
+        val wb0: Long,
+        val wb1: Long,
+        val wb2: Long,
+    )
+    private data class DraftStockKey(
+        val base: StockKey,
+        val fingerprint: String,
+    )
+    private data class CpuPreviewKey(
+        val rasterHandle: Long,
+        val maxEdge: Int,
+    )
+    private data class CpuPreviewEntry(
+        val handle: Long,
+        val width: Int,
+        val height: Int,
+    )
+
+    // Independent rendering lanes own disjoint C++ Material* instances so
+    // background strips, contact thumbs, neighbor prefetches, and exports
+    // never block interactive Develop or Finish drags on a shared mutex.
+    private class StockLane(val maxBase: Int = 6, val maxTimed: Int = 6) {
+        val mutex = Mutex()
+        val baseStocks = LinkedHashMap<StockKey, Long>(16, 0.75f, true)
+        val timedStocks = LinkedHashMap<TimedStockKey, Long>(8, 0.75f, true)
+        var draftKey: DraftStockKey? = null
+        var draftPtr: Long = 0L
+
+        fun clearDraftLocked() {
+            if (draftPtr != 0L) {
+                NativeEngine.nativeCloseStock(draftPtr)
+                draftPtr = 0L
+                draftKey = null
+            }
+        }
+    }
+
     private data class WorkingKey(
         val frameId: String,
         val daylightGate: Boolean,
@@ -258,8 +314,11 @@ class DarkroomEngine(
             (if (bayerChromaClean) "-bcc" else "")
     }
 
-    private val engineMutex = Mutex()
-    private val baseStocks = LinkedHashMap<StockKey, Long>(16, 0.75f, true)
+    private val interactiveLane = StockLane(maxBase = 6, maxTimed = 6)
+    private val backgroundLane = StockLane(maxBase = 6, maxTimed = 6)
+    private val cpuPreviewLock = Any()
+    private val cpuPreviews = LinkedHashMap<CpuPreviewKey, CpuPreviewEntry>(4, 0.75f, true)
+    private val meterCache = ConcurrentHashMap<MeterCacheKey, Decision>()
     private val workingCache = LinkedHashMap<WorkingKey, WorkingNegative>(4, 0.75f, true)
     private val facesCache = ConcurrentHashMap<String, DoubleArray>()
     private data class CameraMeta(
@@ -360,6 +419,7 @@ class DarkroomEngine(
     }
 
     private fun getOrLoadBaseStockLocked(
+        lane: StockLane,
         stock: Stock,
         paper: String?,
         oneLight: Boolean,
@@ -371,19 +431,19 @@ class DarkroomEngine(
         val ad = asymDir && stock.supportsNegativeFidelity
         val tp = twoPopGrain && stock.supportsNegativeFidelity
         val key = StockKey(stock.id, validPaper, ol, ad, tp)
-        baseStocks[key]?.let { return it }
+        lane.baseStocks[key]?.let { return it }
         val file = materials.stockFile(stock)
         val ptr = NativeEngine.nativeLoadStock(
             file.absolutePath, validPaper, if (ol) 1 else 0, if (ad) 1 else 0, if (tp) 1 else 0,
         )
         if (ptr == 0L) throw IllegalStateException("Could not load stock ${stock.name} (${file.name}).")
-        baseStocks[key] = ptr
+        lane.baseStocks[key] = ptr
         // Evict oldest if too many base stocks loaded
-        while (baseStocks.size > 6) {
-            val eldest = baseStocks.entries.first()
+        while (lane.baseStocks.size > lane.maxBase) {
+            val eldest = lane.baseStocks.entries.first()
             if (eldest.key == key) break
             NativeEngine.nativeCloseStock(eldest.value)
-            baseStocks.remove(eldest.key)
+            lane.baseStocks.remove(eldest.key)
         }
         return ptr
     }
@@ -407,38 +467,60 @@ class DarkroomEngine(
         activeScan(stock).takeUnless { it.isIdentity }?.params()
 
     private fun <T> withStockLocked(
+        lane: StockLane,
         stock: Stock,
         edit: Edit,
         sceneWB: DoubleArray?,
         block: (Long) -> T,
     ): T {
         val validPaper = stock.overridePaper(edit.paper, catalog)
-        val basePtr = getOrLoadBaseStockLocked(
-            stock, validPaper, edit.oneLight,
-            asymDir = edit.useAsymmetricDir(stock),
-            twoPopGrain = edit.useTwoPopGrain(stock),
-        )
+        val ol = edit.oneLight && stock.hasOneLightEnlarger
+        val ad = edit.useAsymmetricDir(stock) && stock.supportsNegativeFidelity
+        val tp = edit.useTwoPopGrain(stock) && stock.supportsNegativeFidelity
+        val baseKey = StockKey(stock.id, validPaper, ol, ad, tp)
+        val basePtr = getOrLoadBaseStockLocked(lane, stock, validPaper, edit.oneLight, asymDir = ad, twoPopGrain = tp)
         val virtual = edit.virtual
         if (virtual != null && virtual.validFor(stock, catalog)) {
-            val file = materials.stockFile(stock, validPaper)
-            val profile = DoubleArray(777)
-            val draftPtr = NativeEngine.nativeCreateDraftFrom(basePtr, file.absolutePath, virtual.controlsArray, profile)
-            if (draftPtr != 0L) {
-                return try {
-                    withSlideView(stock, edit, draftPtr, block)
-                } finally {
-                    NativeEngine.nativeCloseStock(draftPtr)
+            val dKey = DraftStockKey(baseKey, virtual.fingerprint)
+            val draftPtr = if (lane.draftKey == dKey && lane.draftPtr != 0L) {
+                lane.draftPtr
+            } else {
+                lane.clearDraftLocked()
+                val file = materials.stockFile(stock, validPaper)
+                val profile = DoubleArray(777)
+                val created = NativeEngine.nativeCreateDraftFrom(basePtr, file.absolutePath, virtual.controlsArray, profile)
+                if (created != 0L) {
+                    lane.draftKey = dKey
+                    lane.draftPtr = created
                 }
+                created
+            }
+            if (draftPtr != 0L) {
+                return withSlideView(stock, edit, draftPtr, block)
             }
         }
         if (!edit.oneLight && stock.usesLabTiming && sceneWB != null && sceneWB.size == 3 && sceneWB.all { it.isFinite() }) {
-            val timedPtr = NativeEngine.nativeLoadStockTimedFrom(basePtr, sceneWB)
-            if (timedPtr != 0L) {
-                return try {
-                    block(timedPtr)
-                } finally {
-                    NativeEngine.nativeCloseStock(timedPtr)
+            val tKey = TimedStockKey(
+                baseKey,
+                java.lang.Double.doubleToLongBits(sceneWB[0]),
+                java.lang.Double.doubleToLongBits(sceneWB[1]),
+                java.lang.Double.doubleToLongBits(sceneWB[2]),
+            )
+            val timedPtr = lane.timedStocks[tKey] ?: run {
+                val created = NativeEngine.nativeLoadStockTimedFrom(basePtr, sceneWB)
+                if (created != 0L) {
+                    lane.timedStocks[tKey] = created
+                    while (lane.timedStocks.size > lane.maxTimed) {
+                        val eldest = lane.timedStocks.entries.first()
+                        if (eldest.key == tKey) break
+                        NativeEngine.nativeCloseStock(eldest.value)
+                        lane.timedStocks.remove(eldest.key)
+                    }
                 }
+                created
+            }
+            if (timedPtr != 0L) {
+                return block(timedPtr)
             }
         }
         return withSlideView(stock, edit, basePtr, block)
@@ -446,8 +528,8 @@ class DarkroomEngine(
 
     suspend fun extractShaderLuts(edit: Edit): ShaderLuts? = withContext(Dispatchers.Default) {
         val stock = catalog.stocks.getOrElse(edit.index) { catalog.stocks.first() }
-        engineMutex.withLock {
-            withStockLocked(stock, edit, null) { ptr ->
+        interactiveLane.mutex.withLock {
+            withStockLocked(interactiveLane, stock, edit, null) { ptr ->
                 val filmEv = edit.offset(Control.EXPOSURE)
                 val printEv = if (stock.paper) edit.offset(Control.PAPER) else 0.0
                 val warmth = edit.offset(Control.WARMTH)
@@ -910,12 +992,12 @@ class DarkroomEngine(
         val limited = if (isRaw) 0 else 1
         val outResult = DoubleArray(8)
 
-        return engineMutex.withLock {
+        return backgroundLane.mutex.withLock {
             if (raster.isClosed) return@withLock Decision()
             val scenePtr = NativeEngine.nativeCreateScene(raster.handle, if (boxes.isEmpty()) null else boxes, count)
             if (scenePtr == 0L) return@withLock Decision(reason = "Could not analyze scene.")
             try {
-                withStockLocked(stock, edit.copy(slideView = "lab_scan"), sceneWB) { stockPtr ->
+                withStockLocked(backgroundLane, stock, edit.copy(slideView = "lab_scan"), sceneWB) { stockPtr ->
                     val reason = NativeEngine.nativeMeterScene(
                         stockPtr, scenePtr, edit.intent.wire, locks, manual, limited, outResult
                     )
@@ -949,6 +1031,10 @@ class DarkroomEngine(
         if (stock.id == "neutral") return@withContext Decision(reason = "Neutral baseline.")
 
         val f = ensureCameraProfile(frame)
+        val meterKey = MeterCacheKey.from(f, edit, catalog)
+        if (meterKey != null) {
+            meterCache[meterKey]?.let { return@withContext it }
+        }
         val wn = getWorking(f, edit)
         val faceKey = WorkingKey(
             f.id, needsDaylightGate(f, edit), wn.anchor,
@@ -956,7 +1042,12 @@ class DarkroomEngine(
             highlightRecovery = f.isRaw(catalog) && edit.useHighlightRecovery(stock),
             bayerChromaClean = f.isRaw(catalog) && edit.useBayerChromaClean(stock),
         ).name
-        meterRaster(wn.raster, f.isRaw(catalog), stock, edit, wn.sceneWB, cacheFrameId = faceKey)
+        val decision = meterRaster(wn.raster, f.isRaw(catalog), stock, edit, wn.sceneWB, cacheFrameId = faceKey)
+        if (meterKey != null) {
+            if (meterCache.size >= 160) meterCache.clear()
+            meterCache[meterKey] = decision
+        }
+        decision
     }
 
     private fun buildControls(
@@ -992,6 +1083,80 @@ class DarkroomEngine(
         return controls to filter
     }
 
+    private fun getOrCreateCpuPreviewLocked(wn: WorkingNegative, maxEdge: Int): CpuPreviewEntry? {
+        val edge = maxEdge.coerceIn(1, workingMaxEdge)
+        val key = CpuPreviewKey(wn.raster.handle, edge)
+        synchronized(cpuPreviewLock) {
+            cpuPreviews[key]?.let { return it }
+        }
+        val scaled = synchronized(wn.raster) {
+            if (wn.raster.isClosed) return null
+            downscaleIfNeeded(wn.raster, edge)
+        }
+        val createdHandle = try {
+            NativeEngine.nativeCpuPreviewCreate(scaled.handle)
+        } finally {
+            if (scaled !== wn.raster) scaled.close()
+        }
+        if (createdHandle == 0L) return null
+        val entry = CpuPreviewEntry(createdHandle, scaled.width, scaled.height)
+        synchronized(cpuPreviewLock) {
+            cpuPreviews[key] = entry
+            // Keep interactive (e.g. 960 px) + settled (1440 px) previews warm without RAM bloat.
+            while (cpuPreviews.size > 2) {
+                val eldest = cpuPreviews.entries.first()
+                if (eldest.key == key) break
+                NativeEngine.nativeCpuPreviewClose(eldest.value.handle)
+                cpuPreviews.remove(eldest.key)
+            }
+        }
+        return entry
+    }
+
+    suspend fun clearInteractivePreviewCache() {
+        interactiveLane.mutex.withLock {
+            synchronized(cpuPreviewLock) {
+                cpuPreviews.values.forEach { NativeEngine.nativeCpuPreviewClose(it.handle) }
+                cpuPreviews.clear()
+            }
+        }
+    }
+
+    /**
+     * Interactive Develop preview path. Runs on the dedicated interactive lane with a
+     * persistent C++ CpuPreview cache (optical exposure, density, and pre-filtered grain),
+     * so sliding exposure, print EV, warmth, or tint never blocks behind background strips,
+     * neighbor prefetches, or exports and skips redundant optical/grain recomputation.
+     */
+    suspend fun renderInteractivePreview(
+        frame: Frame,
+        edit: Edit,
+        decision: Decision?,
+        maxEdge: Int = 1440,
+        applyCrop: Boolean = true,
+    ): Bitmap? = withContext(Dispatchers.Default) {
+        val stock = catalog.stocks.getOrElse(edit.index) { catalog.stocks.first() }
+        val wn = getWorking(frame, edit)
+        val sourceEdge = max(wn.nativeWidth, wn.nativeHeight)
+        interactiveLane.mutex.withLock {
+            currentCoroutineContext().ensureActive()
+            val preview = getOrCreateCpuPreviewLocked(wn, maxEdge) ?: return@withLock null
+            val crop = if (applyCrop) Framing.pixels(edit.crop, preview.width, preview.height)
+            else PixelRect(0, 0, preview.width, preview.height)
+            val outBmp = Bitmap.createBitmap(crop.w, crop.h, Bitmap.Config.ARGB_8888)
+            val ok = withStockLocked(interactiveLane, stock, edit, wn.sceneWB) { stockPtr ->
+                val (controls, filter) = buildControls(
+                    stock, stockPtr, edit, decision, preview.width, preview.height, sourceEdge,
+                )
+                NativeEngine.nativeCpuPreviewRenderToBitmap(
+                    preview.handle, stockPtr, controls, edit.finish.seed.toInt(), filter,
+                    crop.x, crop.y, crop.w, crop.h, outBmp, edit.scanParams(stock),
+                )
+            }
+            if (ok) outBmp else { outBmp.recycle(); null }
+        }
+    }
+
     suspend fun renderPreview(
         frame: Frame,
         edit: Edit,
@@ -1011,10 +1176,10 @@ class DarkroomEngine(
             val crop = if (applyCrop) Framing.pixels(edit.crop, useRaster.width, useRaster.height)
             else PixelRect(0, 0, useRaster.width, useRaster.height)
             val outBmp = Bitmap.createBitmap(crop.w, crop.h, Bitmap.Config.ARGB_8888)
-            val ok = engineMutex.withLock {
+            val ok = backgroundLane.mutex.withLock {
                 synchronized(useRaster) {
                     if (useRaster.isClosed) false
-                    else withStockLocked(stock, edit, wn.sceneWB) { stockPtr ->
+                    else withStockLocked(backgroundLane, stock, edit, wn.sceneWB) { stockPtr ->
                         val (controls, filter) = buildControls(stock, stockPtr, edit, decision, useRaster.width, useRaster.height, sourceEdge)
                         NativeEngine.nativeRenderToBitmap(
                             stockPtr, useRaster.handle, controls, edit.finish.seed.toInt(), filter,
@@ -1030,12 +1195,12 @@ class DarkroomEngine(
     }
 
     // Development is substantially more expensive than adjusting the Scan
-    // finish. Keep one full preview and one strip-sized surface. Neither crop
-    // nor a change to any paper's Scan controls alters the developed pixels.
+    // finish. Keep up to three surfaces (settled, adjusting, and strip/sample)
+    // so Finish drags and strip refreshes never evict each other.
     private data class ScanSource(
         val input: NativeRaster, val edge: Int, val base: Edit, val decision: Decision?,
     )
-    private val scanPlanes = LinkedHashMap<ScanSource, NativeRaster>(2, 0.75f, true)
+    private val scanPlanes = LinkedHashMap<ScanSource, NativeRaster>(4, 0.75f, true)
 
     private suspend fun <T> withPreparedScan(
         frame: Frame, edit: Edit, decision: Decision?, maxEdge: Int,
@@ -1046,7 +1211,7 @@ class DarkroomEngine(
         val wn = getWorking(frame, edit)
         val edge = maxEdge.coerceIn(1, workingMaxEdge)
         val key = ScanSource(wn.raster, edge, edit.copy(crop = null, scans = emptyMap()), decision)
-        engineMutex.withLock {
+        interactiveLane.mutex.withLock {
             currentCoroutineContext().ensureActive()
             val plane = scanPlanes[key] ?: run {
                 // The source can be evicted from the working cache during
@@ -1055,7 +1220,7 @@ class DarkroomEngine(
                     if (wn.raster.isClosed) return@withLock null
                     val src = downscaleIfNeeded(wn.raster, edge)
                     try {
-                        withStockLocked(stock, edit, wn.sceneWB) { ptr ->
+                        withStockLocked(interactiveLane, stock, edit, wn.sceneWB) { ptr ->
                             val (controls, filter) = buildControls(
                                 stock, ptr, edit, decision, src.width, src.height, max(wn.nativeWidth, wn.nativeHeight),
                             )
@@ -1066,7 +1231,7 @@ class DarkroomEngine(
                         if (src !== wn.raster) src.close()
                     }
                 } ?: return@withLock null
-                if (scanPlanes.size >= 2) scanPlanes.remove(scanPlanes.keys.first())?.close()
+                while (scanPlanes.size >= 3) scanPlanes.remove(scanPlanes.keys.first())?.close()
                 scanPlanes[key] = prepared
                 prepared
             }
@@ -1139,7 +1304,7 @@ class DarkroomEngine(
         detailMutex.withLock {
             detailRegion?.raster?.close()
             detailRegion = null
-            engineMutex.withLock {
+            interactiveLane.mutex.withLock {
                 scanPlanes.values.forEach { it.close() }
                 scanPlanes.clear()
             }
@@ -1201,9 +1366,9 @@ class DarkroomEngine(
         val left = crop.x + (x.coerceIn(0f, 1f) * crop.w - w * 0.5).roundToInt().coerceIn(0, crop.w - w)
         val top = crop.y + (y.coerceIn(0f, 1f) * crop.h - h * 0.5).roundToInt().coerceIn(0, crop.h - h)
         val params = edit.scanParams(stock)
-        val (controls, filter, margin) = engineMutex.withLock {
+        val (controls, filter, margin) = backgroundLane.mutex.withLock {
             val ptr = getOrLoadBaseStockLocked(
-                stock, edit.paper, edit.oneLight,
+                backgroundLane, stock, edit.paper, edit.oneLight,
                 asymDir = edit.useAsymmetricDir(stock),
                 twoPopGrain = edit.useTwoPopGrain(stock),
             )
@@ -1226,8 +1391,8 @@ class DarkroomEngine(
                 decoded
             }
             currentCoroutineContext().ensureActive()
-            engineMutex.withLock {
-                withStockLocked(stock, edit, wn.sceneWB) { ptr ->
+            backgroundLane.mutex.withLock {
+                withStockLocked(backgroundLane, stock, edit, wn.sceneWB) { ptr ->
                     val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
                     val ok = NativeEngine.nativeScanTile(
                         ptr, tile.handle, controls, edit.finish.seed.toInt(), filter,
@@ -1239,15 +1404,11 @@ class DarkroomEngine(
         }
     }
 
-    // Fast tile rendering for 5-up strip, stock contact sheet, or Stock Lab
+    // Fast tile rendering for 5-up strip, stock contact sheet, or Stock Lab.
+    // Runs strictly on backgroundLane so strip/thumb updates never stall interactive drags.
     suspend fun renderThumbnail(frame: Frame, edit: Edit, decision: Decision? = null, maxEdge: Int = 420): Bitmap? {
         return try {
-            val stock = catalog.stocks.getOrNull(edit.index)
-            if (stock != null && !edit.activeScan(stock).isIdentity) {
-                withPreparedScan(frame, edit, decision, maxEdge) { plane, crop, finish ->
-                    finishScan(plane, crop, finish)
-                }
-            } else renderPreview(frame, edit, decision, maxEdge = maxEdge, applyCrop = true)
+            renderPreview(frame, edit, decision, maxEdge = maxEdge, applyCrop = true)
         } catch (cancel: CancellationException) {
             throw cancel
         } catch (_: Exception) {
@@ -1314,9 +1475,9 @@ class DarkroomEngine(
                 val profileData = DoubleArray(777)
                 val crop = Framing.pixels(baseEdit.crop, small.width, small.height)
                 val bmp = Bitmap.createBitmap(crop.w, crop.h, Bitmap.Config.ARGB_8888)
-                val ok = engineMutex.withLock {
+                val ok = backgroundLane.mutex.withLock {
                     val basePtr = getOrLoadBaseStockLocked(
-                        stock, validPaper, baseEdit.oneLight,
+                        backgroundLane, stock, validPaper, baseEdit.oneLight,
                         asymDir = baseEdit.useAsymmetricDir(stock),
                         twoPopGrain = baseEdit.useTwoPopGrain(stock),
                     )
@@ -1518,8 +1679,8 @@ class DarkroomEngine(
         try {
             if (format == ExportFormat.PNG || format == ExportFormat.TIFF) {
                 outFile = File(outDir, "$stem.${format.ext}")
-                val err = engineMutex.withLock {
-                    withStockLocked(stock, edit, sceneWB) { stockPtr ->
+                val err = backgroundLane.mutex.withLock {
+                    withStockLocked(backgroundLane, stock, edit, sceneWB) { stockPtr ->
                         val (controls, filter) = buildControls(
                             stock, stockPtr, edit, decision, nativeRaster.width, nativeRaster.height,
                             max(nativeRaster.width, nativeRaster.height),
@@ -1547,8 +1708,8 @@ class DarkroomEngine(
                 }
                 val bmp = Bitmap.createBitmap(dstW, dstH, Bitmap.Config.ARGB_8888)
                 try {
-                    val ok = engineMutex.withLock {
-                        withStockLocked(stock, edit, sceneWB) { stockPtr ->
+                    val ok = backgroundLane.mutex.withLock {
+                        withStockLocked(backgroundLane, stock, edit, sceneWB) { stockPtr ->
                             val (controls, filter) = buildControls(
                                 stock, stockPtr, edit, decision, nativeRaster.width, nativeRaster.height,
                                 max(nativeRaster.width, nativeRaster.height),
@@ -1692,8 +1853,8 @@ class DarkroomEngine(
             val crop = Framing.pixels(finalEdit.crop, nativeRaster.width, nativeRaster.height)
             val bmp = Bitmap.createBitmap(crop.w, crop.h, Bitmap.Config.ARGB_8888)
             try {
-                val ok = engineMutex.withLock {
-                    withStockLocked(stock, finalEdit, sceneWB) { stockPtr ->
+                val ok = backgroundLane.mutex.withLock {
+                    withStockLocked(backgroundLane, stock, finalEdit, sceneWB) { stockPtr ->
                         val (controls, filter) = buildControls(
                             stock, stockPtr, finalEdit, decision, nativeRaster.width, nativeRaster.height,
                             max(nativeRaster.width, nativeRaster.height),

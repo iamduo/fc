@@ -28,6 +28,7 @@ import studio.filmcomputer.android.core.Catalog
 import studio.filmcomputer.android.core.Control
 import studio.filmcomputer.android.core.DarkroomEngine
 import studio.filmcomputer.android.core.Decision
+import studio.filmcomputer.android.core.DevelopStripKey
 import studio.filmcomputer.android.core.DngSaveDestination
 import studio.filmcomputer.android.core.Edit
 import studio.filmcomputer.android.core.EditBackupManager
@@ -125,6 +126,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (activeAxis == axis) return
         activeAxis = axis
         // A film stop cannot be reused as a print or color correction while the new strip renders.
+        lastStripKey = null
         stripBitmaps = emptyList()
         scheduleStripRender(frame, edit)
     }
@@ -139,7 +141,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         private set
 
     private var renderJob: Job? = null
+    private var previewJob: Job? = null
+    private var pendingPreview: Pair<Frame, Edit>? = null
     private var stripJob: Job? = null
+    private var lastStripKey: DevelopStripKey? = null
     private var prefetchJob: Job? = null
     private var renderGeneration = 0L
     private val editBackupJobs = mutableMapOf<String, Job>()
@@ -379,7 +384,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun onDevelopClosed() {
         renderJob?.cancel()
+        previewJob?.cancel()
+        pendingPreview = null
         stripJob?.cancel()
+        lastStripKey = null
         prefetchJob?.cancel()
         renderGeneration++
         isRendering = false
@@ -388,6 +396,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         activePreview = null
         previewEntries.clear()
         previews.clear()
+        viewModelScope.launch { engine.clearInteractivePreviewCache() }
     }
 
     fun clearCompareBitmap() {
@@ -412,6 +421,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
         route = Route.Develop(frameId, scope)
         if (switchingFrame) {
+            lastStripKey = null
             stripBitmaps = emptyList()
             compareBitmap = null
             val cached = previewEntries[frameId]?.takeIf { it.edit == edit }
@@ -439,7 +449,50 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         route = Route.Camera
     }
 
+    /**
+     * Conflated live preview for continuous drags (Vernier ruler, Color Head, strip sweep).
+     * Never starves under 60–120 Hz touch events: keeps at most one interactive render in
+     * flight plus one replaceable latest edit, runs on the dedicated interactive lane with
+     * C++ CpuPreview caching at 960 px, and pauses strip/neighbor background work while dragging.
+     */
+    fun previewDevelop(frame: Frame, previewEdit: Edit) {
+        renderJob?.cancel()
+        stripJob?.cancel()
+        prefetchJob?.cancel()
+        pendingPreview = frame to previewEdit
+        if (previewJob?.isActive == true) return
+        val gen = ++renderGeneration
+        previewJob = viewModelScope.launch {
+            try {
+                while (true) {
+                    val next = pendingPreview ?: break
+                    pendingPreview = null
+                    val (f, e) = next
+                    if ((route as? Route.Develop)?.frameId != f.id) break
+                    val decision = engine.resolveDecision(f, e)
+                    val bmp = engine.renderInteractivePreview(f, e, decision, maxEdge = 960, applyCrop = true)
+                    if ((route as? Route.Develop)?.frameId == f.id && gen == renderGeneration) {
+                        activeDecision = decision
+                        if (bmp != null) activePreview = bmp
+                    }
+                }
+            } catch (e: Exception) {
+                if (e !is kotlinx.coroutines.CancellationException) {
+                    Log.w("AppViewModel", "Interactive preview skipped", e)
+                }
+            } finally {
+                if (pendingPreview != null && gen == renderGeneration) {
+                    val retry = pendingPreview!!
+                    pendingPreview = null
+                    previewDevelop(retry.first, retry.second)
+                }
+            }
+        }
+    }
+
     fun scheduleDevelopRender(frame: Frame, edit: Edit, delayMs: Long = 0L, scopeIds: List<String>? = null) {
+        pendingPreview = null
+        previewJob?.cancel()
         renderJob?.cancel()
         stripJob?.cancel()
         prefetchJob?.cancel()
@@ -462,7 +515,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             isRendering = true
             try {
                 val decision = engine.resolveDecision(frame, edit)
-                val bmp = engine.renderPreview(frame, edit, decision, maxEdge = 1440, applyCrop = true)
+                val bmp = engine.renderInteractivePreview(frame, edit, decision, maxEdge = 1440, applyCrop = true)
                 if (bmp != null && editFor(frame) == edit) {
                     val protected = buildSet {
                         add(frame.id)
@@ -500,6 +553,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         stripCenters[axis] = center
         val stops = axis.stops(center, value)
         val activeScope = scopeIds ?: (route as? Route.Develop)?.scopeIds ?: emptyList()
+        val stripKey = DevelopStripKey.from(frame.id, edit, axis, stops, decision)
+        if (lastStripKey == stripKey && stripBitmaps.size == stops.size) {
+            scheduleNeighborPrefetch(frame.id, activeScope)
+            return
+        }
 
         stripJob = viewModelScope.launch {
             delay(40)
@@ -510,6 +568,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             }
             if ((route as? Route.Develop)?.frameId == frame.id && activeAxis == axis) {
                 stripBitmaps = results
+                lastStripKey = stripKey
                 scheduleNeighborPrefetch(frame.id, activeScope)
             }
         }

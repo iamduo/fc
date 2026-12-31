@@ -829,10 +829,9 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
                                     maxTint = Control.TINT.limit,
                                     onPreview = { w, t ->
                                         colorHeadPreview = w to t
-                                        vm.scheduleDevelopRender(
+                                        vm.previewDevelop(
                                             frame,
                                             edit.copy(manual = edit.manual + (Control.WARMTH to w) + (Control.TINT to t)),
-                                            delayMs = 16L,
                                         )
                                     },
                                     onCommit = { w, t ->
@@ -890,6 +889,7 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
                                                     swept = candidate
                                                     auditionVal = candidate
                                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    vm.previewDevelop(frame, edit.copy(manual = edit.manual + (axis to candidate)))
                                                 }
                                             },
                                             onDragEnd = {
@@ -899,7 +899,10 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
                                                     vm.updateEdit(frame) { it.copy(manual = it.manual + (axis to commit)) }
                                                 }
                                             },
-                                            onDragCancel = { auditionVal = null },
+                                            onDragCancel = {
+                                                auditionVal = null
+                                                vm.scheduleDevelopRender(frame, edit)
+                                            },
                                         )
                                     },
                                 horizontalArrangement = Arrangement.spacedBy(ProofSpacing),
@@ -952,7 +955,7 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
                             value = displayVal,
                             onPreview = { v ->
                                 auditionVal = v
-                                vm.scheduleDevelopRender(frame, edit.copy(manual = edit.manual + (axis to v)), delayMs = 16L)
+                                vm.previewDevelop(frame, edit.copy(manual = edit.manual + (axis to v)))
                             },
                             onCommit = { v ->
                                 auditionVal = null

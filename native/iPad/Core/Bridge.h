@@ -56,6 +56,14 @@ double pad_preview_gain(void *stock, double gate, int source, int display);
 // area-grain multiplier (zero preserves the original point-sampled kernel)
 int pad_render(void *stock, const float *rgb, int w, int h, const double *controls,
                uint32_t seed, int filter, float *linear_srgb);
+// Reusable CPU preview cache owning one immutable input raster. Caches optical
+// exposure, film density, and pre-filtered grain fields across interactive edits
+// (exposure, print, warmth, tint, scan finish) using the persistent thread pool.
+void *pad_cpu_preview_create(const float *rgb, int w, int h);
+void pad_cpu_preview_close(void *preview);
+int pad_cpu_preview_render(void *preview, void *stock, const double *controls,
+                           uint32_t seed, int filter, const float *scan_params28,
+                           float *linear_srgb);
 int pad_scan_apply_linear(float *rgb, int w, int h, const float *scan_params28, int apply_gamut);
 int pad_render_pregamut(void *stock, const float *rgb, int w, int h, const double *controls,
                         uint32_t seed, int filter, float *pregamut_srgb);
