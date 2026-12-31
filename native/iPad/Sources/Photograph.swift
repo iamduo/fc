@@ -629,6 +629,25 @@ private struct ZoomCanvas: View, Animatable {
                     .offset(x: visible.minX, y: visible.minY)
                 }
             }
+            .overlay(alignment: .topLeading) {
+                if !immersive && session.showBurnGuides, let burn = session.live.activeEnlargerBurn {
+                    EnlargerBurnOverlay(
+                        burn: burn,
+                        onChange: { next in
+                            session.update(historyLabel: "Enlarger Burn", coalesceKey: "burn-canvas") {
+                                $0.enlargerBurn = next.isActive ? next : nil
+                            }
+                        },
+                        onDragStateChange: { active in
+                            if active { session.beginDrag(coalesceKey: "burn-canvas") }
+                            else { session.endDrag() }
+                        }
+                    )
+                    .frame(width: rect.width, height: rect.height)
+                    .offset(x: rect.minX, y: rect.minY)
+                    .clipped()
+                }
+            }
             .clipped()
             .transaction { $0.animation = nil }
     }

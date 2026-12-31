@@ -49,18 +49,25 @@ internal fun Edit.adjustedCalibration(): Control? =
 internal fun Stock.axesFor(stage: EditingStage, calibrating: Boolean = false): List<Control> = when (stage) {
     EditingStage.DEVELOP -> when {
         slide && calibrating -> calibrationAxes
-        paper || slide -> listOf(Control.EXPOSURE)
+        paper || slide || isBW -> listOf(Control.EXPOSURE)
         else -> controls
     }
-    EditingStage.OUTPUT -> if (paper) listOf(Control.PAPER, Control.WARMTH, Control.TINT) else emptyList()
+    EditingStage.OUTPUT -> when {
+        paper -> listOf(Control.PAPER, Control.WARMTH, Control.TINT)
+        isBW -> listOf(Control.PAPER)
+        else -> emptyList()
+    }
     EditingStage.FINISH -> emptyList()
 }
 
 internal fun Stock.controlTitle(axis: Control, edit: Edit): String = when (axis) {
     Control.EXPOSURE -> if (id == "neutral") "Exposure" else "Film Exposure"
-    Control.PAPER -> when (PrintPaper.fromCode(edit.scanOutputId(this))) {
+    Control.PAPER -> if (isBW) {
+        "Enlarger Exposure"
+    } else when (PrintPaper.fromCode(edit.scanOutputId(this))) {
         PrintPaper.KODAK_2383 -> "Printer Exposure"
         PrintPaper.LAB_SCAN_M -> "Scan Balance"
+        PrintPaper.DRUM_SCAN -> "PMT Gain"
         else -> "Print Exposure"
     }
     else -> axis.displayName
@@ -68,9 +75,12 @@ internal fun Stock.controlTitle(axis: Control, edit: Edit): String = when (axis)
 
 internal fun Stock.controlHelp(axis: Control, edit: Edit): String? = when (axis) {
     Control.EXPOSURE -> if (id == "neutral") null else "Change how much light reaches the film before development."
-    Control.PAPER -> when (PrintPaper.fromCode(edit.scanOutputId(this))) {
+    Control.PAPER -> if (isBW) {
+        "Enlarger exposure onto Multigrade fiber paper. Higher values darken the print."
+    } else when (PrintPaper.fromCode(edit.scanOutputId(this))) {
         PrintPaper.KODAK_2383 -> "More printer light makes the cinema print darker."
         PrintPaper.LAB_SCAN_M -> "Bias the signal before converting the negative. Higher values darken the scan."
+        PrintPaper.DRUM_SCAN -> "PMT scanner density gain for fluid-mount drum scans."
         else -> "More light on the paper makes the print darker."
     }
     else -> if (paper) "Balance the selected output without changing film exposure."
@@ -99,7 +109,7 @@ internal fun EditorStages(
         Row {
             EditingStage.entries.forEach { item ->
                 val active = stage == item
-                val enabled = item == EditingStage.DEVELOP || stock.paper || stock.slide
+                val enabled = item == EditingStage.DEVELOP || stock.paper || stock.slide || stock.isBW
                 val finished = item == EditingStage.FINISH && !edit.activeScan(stock).isIdentity
                 Box(
                     Modifier
@@ -228,9 +238,9 @@ internal fun DevelopmentAxes(
                 }
             }
         }
-        if (stage == EditingStage.DEVELOP && !calibrating && (stock.slide || stock.paper)) {
+        if (stage == EditingStage.DEVELOP && !calibrating && (stock.slide || stock.paper || stock.isBW)) {
             val adjusted = if (stock.slide) edit.adjustedCalibration() else null
-            val output = PrintPaper.fromCode(edit.scanOutputId(stock))?.label ?: "Output"
+            val output = if (stock.isBW) (edit.bwTone?.shortTitle ?: "Neutral") else PrintPaper.fromCode(edit.scanOutputId(stock))?.label ?: "Output"
             val pillShape = RoundedCornerShape(6.dp)
             Row(
                 Modifier

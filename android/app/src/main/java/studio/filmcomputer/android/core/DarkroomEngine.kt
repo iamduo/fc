@@ -5,6 +5,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.ColorSpace
 import android.graphics.ImageDecoder
 import android.graphics.Matrix
 import android.media.FaceDetector
@@ -388,18 +389,51 @@ class DarkroomEngine(
         return ptr
     }
 
-    // The slide projection is mutable on a cached stock. Limit the change to
-    // this render so metering and the next Lab Scan always see the base model.
-    private fun <T> withSlideView(stock: Stock, edit: Edit, ptr: Long, block: (Long) -> T): T {
-        if (!stock.slide || edit.slideView != "lightbox") return block(ptr)
-        val matrix = checkNotNull(stock.lightboxMatrix?.takeIf { it.size == 9 }) {
-            "Missing lightbox calibration."
+    // Configure per-render mutable optical lab, output space, enlarger burn, and B&W paper state
+    // on a cached stock pointer, always restoring baseline defaults on exit so subsequent renders
+    // and metering see a clean stock instance.
+    private fun <T> withStockOptions(stock: Stock, edit: Edit, ptr: Long, block: (Long) -> T): T {
+        val fcpPath = materials.stockFile(stock).absolutePath
+        val acut = if (stock.id != "neutral" && edit.chemicalAcutance) 1 else 0
+        val glass = if (stock.id != "neutral") (edit.lensGlass?.rawInt ?: 0) else 0
+        val dev = if (stock.id != "neutral") (edit.devProcess?.rawInt ?: 0) else 0
+        val light = if (stock.id != "neutral") (edit.sceneLight?.rawInt ?: 0) else 0
+        val outSpace = if (stock.id != "neutral") (edit.outputSpace?.rawInt ?: 0) else 0
+        val lightboxMat = if (stock.slide && edit.slideView == "lightbox") {
+            val matrix = checkNotNull(stock.lightboxMatrix?.takeIf { it.size == 9 }) { "Missing lightbox calibration." }
+            FloatArray(9) { matrix[it].toFloat() }
+        } else null
+        val burn = edit.activeEnlargerBurn(stock)?.params10()
+
+        if (stock.id != "neutral") {
+            NativeEngine.nativeSetOpticalLab(ptr, fcpPath, acut, glass, dev, light)
+            NativeEngine.nativeSetOutputSpace(ptr, outSpace, lightboxMat)
+            NativeEngine.nativeSetEnlargerBurn(ptr, burn)
+            if (stock.isBW) {
+                NativeEngine.nativeSetBWPaperSplit(
+                    ptr, edit.effectiveBWGrade(), edit.bwTone?.rawInt ?: 0,
+                    if (edit.isBWSplitGrade(stock)) 1 else 0,
+                    edit.bwSplitSoft ?: 0.0, edit.bwSplitHard ?: 0.0,
+                )
+            }
         }
-        NativeEngine.nativeSlideView(ptr, FloatArray(9) { matrix[it].toFloat() })
         return try {
             block(ptr)
         } finally {
-            NativeEngine.nativeSlideView(ptr, null)
+            if (stock.id != "neutral") {
+                if (acut != 0 || glass != 0 || dev != 0 || light != 0) {
+                    NativeEngine.nativeSetOpticalLab(ptr, fcpPath, 0, 0, 0, 0)
+                }
+                if (outSpace != 0 || lightboxMat != null) {
+                    NativeEngine.nativeSetOutputSpace(ptr, 0, null)
+                }
+                if (burn != null) {
+                    NativeEngine.nativeSetEnlargerBurn(ptr, null)
+                }
+                if (stock.isBW && (abs(edit.effectiveBWGrade() - 2.0) > 1e-4 || edit.bwTone != null || edit.isBWSplitGrade(stock))) {
+                    NativeEngine.nativeSetBWPaperSplit(ptr, 2.0, 0, 0, 0.0, 0.0)
+                }
+            }
         }
     }
 
@@ -425,7 +459,7 @@ class DarkroomEngine(
             val draftPtr = NativeEngine.nativeCreateDraftFrom(basePtr, file.absolutePath, virtual.controlsArray, profile)
             if (draftPtr != 0L) {
                 return try {
-                    withSlideView(stock, edit, draftPtr, block)
+                    withStockOptions(stock, edit, draftPtr, block)
                 } finally {
                     NativeEngine.nativeCloseStock(draftPtr)
                 }
@@ -435,13 +469,13 @@ class DarkroomEngine(
             val timedPtr = NativeEngine.nativeLoadStockTimedFrom(basePtr, sceneWB)
             if (timedPtr != 0L) {
                 return try {
-                    block(timedPtr)
+                    withStockOptions(stock, edit, timedPtr, block)
                 } finally {
                     NativeEngine.nativeCloseStock(timedPtr)
                 }
             }
         }
-        return withSlideView(stock, edit, basePtr, block)
+        return withStockOptions(stock, edit, basePtr, block)
     }
 
     suspend fun extractShaderLuts(edit: Edit): ShaderLuts? = withContext(Dispatchers.Default) {
@@ -449,12 +483,15 @@ class DarkroomEngine(
         engineMutex.withLock {
             withStockLocked(stock, edit, null) { ptr ->
                 val filmEv = edit.offset(Control.EXPOSURE)
-                val printEv = if (stock.paper) edit.offset(Control.PAPER) else 0.0
-                val warmth = edit.offset(Control.WARMTH)
-                val tint = edit.offset(Control.TINT)
-                val filterIdx = if (stock.id != "neutral" && edit.lens != null) {
-                    catalog.lenses.indexOf(edit.lens).let { if (it >= 0) it + 1 else 0 }
-                } else 0
+                val printEv = if (stock.hasPaper) edit.offset(Control.PAPER) else 0.0
+                val warmth = if (stock.isBW) 0.0 else edit.offset(Control.WARMTH)
+                val tint = if (stock.isBW) 0.0 else edit.offset(Control.TINT)
+                val filterIdx = when {
+                    stock.isBW -> edit.bwFilter?.filterSlot ?: 0
+                    stock.id != "neutral" && edit.lens != null ->
+                        catalog.lenses.indexOf(edit.lens).let { if (it >= 0) it + 1 else 0 }
+                    else -> 0
+                }
                 NativeEngine.extractShaderLuts(ptr, filmEv, printEv, warmth, tint, filterIdx)
             }
         }
@@ -977,20 +1014,30 @@ class DarkroomEngine(
         }
         val controls = doubleArrayOf(
             edit.total(Control.EXPOSURE, decision),
-            if (stock.paper) edit.total(Control.PAPER, decision) else 0.0,
-            edit.total(Control.WARMTH, decision),
-            edit.total(Control.TINT, decision),
+            if (stock.hasPaper) edit.total(Control.PAPER, decision) else 0.0,
+            if (stock.isBW) 0.0 else edit.total(Control.WARMTH, decision),
+            if (stock.isBW) 0.0 else edit.total(Control.TINT, decision),
             grain,
             f.halation,
             f.diffusion,
             f.gateMm,
             areaScale,
         )
-        val filter = if (stock.id != "neutral" && edit.lens != null) {
-            catalog.lenses.indexOf(edit.lens).let { if (it >= 0) it + 1 else 0 }
-        } else 0
+        val filter = when {
+            stock.isBW -> edit.bwFilter?.filterSlot ?: 0
+            stock.id != "neutral" && edit.lens != null ->
+                catalog.lenses.indexOf(edit.lens).let { if (it >= 0) it + 1 else 0 }
+            else -> 0
+        }
         return controls to filter
     }
+
+    private fun createOutputBitmap(w: Int, h: Int, edit: Edit): Bitmap =
+        if (edit.outputSpace != null) {
+            Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888, true, ColorSpace.get(ColorSpace.Named.DISPLAY_P3))
+        } else {
+            Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        }
 
     suspend fun renderPreview(
         frame: Frame,
@@ -1010,7 +1057,7 @@ class DarkroomEngine(
         try {
             val crop = if (applyCrop) Framing.pixels(edit.crop, useRaster.width, useRaster.height)
             else PixelRect(0, 0, useRaster.width, useRaster.height)
-            val outBmp = Bitmap.createBitmap(crop.w, crop.h, Bitmap.Config.ARGB_8888)
+            val outBmp = createOutputBitmap(crop.w, crop.h, edit)
             val ok = engineMutex.withLock {
                 synchronized(useRaster) {
                     if (useRaster.isClosed) false
@@ -1042,7 +1089,7 @@ class DarkroomEngine(
         block: (NativeRaster, PixelRect, ScanFinish) -> T?,
     ): T? = withContext(Dispatchers.Default) {
         val stock = catalog.stocks.getOrNull(edit.index) ?: return@withContext null
-        if (!stock.paper && !stock.slide) return@withContext null
+        if (!stock.paper && !stock.slide && !stock.isBW) return@withContext null
         val wn = getWorking(frame, edit)
         val edge = maxEdge.coerceIn(1, workingMaxEdge)
         val key = ScanSource(wn.raster, edge, edit.copy(crop = null, scans = emptyMap()), decision)
@@ -1313,7 +1360,7 @@ class DarkroomEngine(
                 )
                 val profileData = DoubleArray(777)
                 val crop = Framing.pixels(baseEdit.crop, small.width, small.height)
-                val bmp = Bitmap.createBitmap(crop.w, crop.h, Bitmap.Config.ARGB_8888)
+                val bmp = createOutputBitmap(crop.w, crop.h, baseEdit)
                 val ok = engineMutex.withLock {
                     val basePtr = getOrLoadBaseStockLocked(
                         stock, validPaper, baseEdit.oneLight,
@@ -1324,7 +1371,7 @@ class DarkroomEngine(
                     if (draftPtr == 0L) false
                     else try {
                         val (controls, filter) = buildControls(stock, draftPtr, baseEdit.copy(virtual = draft), decision, small.width, small.height, max(wn.nativeWidth, wn.nativeHeight))
-                        withSlideView(stock, baseEdit, draftPtr) {
+                        withStockOptions(stock, baseEdit, draftPtr) {
                             NativeEngine.nativeRenderToBitmap(
                                 it, small.handle, controls, baseEdit.finish.seed.toInt(), filter,
                                 crop.x, crop.y, crop.w, crop.h, bmp, baseEdit.scanParams(stock),
@@ -1545,7 +1592,7 @@ class DarkroomEngine(
                     dstW = crop.w
                     dstH = crop.h
                 }
-                val bmp = Bitmap.createBitmap(dstW, dstH, Bitmap.Config.ARGB_8888)
+                val bmp = createOutputBitmap(dstW, dstH, edit)
                 try {
                     val ok = engineMutex.withLock {
                         withStockLocked(stock, edit, sceneWB) { stockPtr ->
@@ -1690,7 +1737,7 @@ class DarkroomEngine(
             }
 
             val crop = Framing.pixels(finalEdit.crop, nativeRaster.width, nativeRaster.height)
-            val bmp = Bitmap.createBitmap(crop.w, crop.h, Bitmap.Config.ARGB_8888)
+            val bmp = createOutputBitmap(crop.w, crop.h, finalEdit)
             try {
                 val ok = engineMutex.withLock {
                     withStockLocked(stock, finalEdit, sceneWB) { stockPtr ->

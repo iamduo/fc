@@ -401,7 +401,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val edit = editFor(frame)
         val stock = catalog?.stocks?.getOrNull(edit.index)
         val switchingFrame = (route as? Route.Develop)?.frameId != frameId
-        if (activeAxis == Control.PAPER && stock?.paper != true) activeAxis = Control.EXPOSURE
+        if (activeAxis == Control.PAPER && stock?.hasPaper != true) activeAxis = Control.EXPOSURE
         stripCenters.clear()
         // Remember recent in roll
         index.rollFor(frameId)?.let { roll ->

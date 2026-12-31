@@ -104,7 +104,8 @@ def native_crop(photo,recipe:Recipe,x,y,width,height):
         bw_grade = cfg.bw_grade if cfg.bw_grade is not None else bw_stocks.DEFAULT_GRADE
         bw_tone = cfg.bw_tone
         bw_flt = cfg.bw_filter or cfg.active_filter
-        process = bw_stocks.process(film, grade=bw_grade, tone=bw_tone)
+        process = bw_stocks.process(film, grade=bw_grade, tone=bw_tone,
+                                    split_soft=cfg.bw_split_soft, split_hard=cfg.bw_split_hard)
         exposure = bw_stocks.exposure_table(film, bw_flt, light_mode)
         if dev_mode is not None:
             new_film, new_off = optical_lab.transform_film_layer(process.film, process.offsets, dev_mode, True)

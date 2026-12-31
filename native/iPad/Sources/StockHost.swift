@@ -82,7 +82,9 @@ extension Edit {
             if stock.isBW {
                 let bwTag = Catalog.shared.bwModel ?? ""
                 if let bf = bwFilter { digest = padSha256(digest + bwTag + "bw-filter-\(bf.rawValue)-v1") }
-                if let bg = bwGrade, abs(bg - 2.0) > 1e-6 {
+                if isBWSplitGrade {
+                    digest = padSha256(digest + bwTag + String(format: "bw-split-%.3f-%.3f-v1", bwSplitSoft ?? 0.0, bwSplitHard ?? 0.0))
+                } else if let bg = bwGrade, abs(bg - 2.0) > 1e-6 {
                     digest = padSha256(digest + bwTag + String(format: "bw-grade-%.2f-v1", bg))
                 }
                 if let bt = bwTone, bt != .neutralFB {

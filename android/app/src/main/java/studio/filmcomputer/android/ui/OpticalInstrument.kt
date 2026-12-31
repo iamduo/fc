@@ -65,6 +65,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import studio.filmcomputer.android.core.BWContrastFilter
 import studio.filmcomputer.android.core.LensFilter
 import studio.filmcomputer.android.core.ScanFinish
 import studio.filmcomputer.android.core.ScanMath
@@ -614,6 +615,7 @@ fun stockRebateMeta(stock: Stock?, palette: OpticalPalette = DarkroomPalette): S
     val name = stock.name.lowercase()
     val chemistry = when {
         id == "neutral" -> "RAW"
+        stock.isBW -> "B&W"
         id.contains("kodachrome") || name.contains("kodachrome") -> "K-14"
         stock.slide -> "E-6"
         stock.instant -> "INST"
@@ -623,6 +625,8 @@ fun stockRebateMeta(stock: Stock?, palette: OpticalPalette = DarkroomPalette): S
     }
     val illuminant = when {
         id == "neutral" -> "sRGB"
+        id == "ortho80" -> "ORTHO"
+        stock.isBW -> "D50"
         stock.tungsten || id.contains("800t") || id.contains("500t") -> "3200K"
         stock.slide -> "D50"
         else -> "5500K"
@@ -631,11 +635,13 @@ fun stockRebateMeta(stock: Stock?, palette: OpticalPalette = DarkroomPalette): S
     val speed = when {
         id == "neutral" -> "LIN"
         id == "original" -> "ORIG"
+        id == "doublex5222" -> "250"
         else -> speedRegex.find(stock.name)?.value?.uppercase()
             ?: speedRegex.find(stock.id)?.value?.uppercase()
             ?: if (stock.slide) "100" else if (stock.instant) "600" else "400"
     }
     val edgeColor = when {
+        stock.isBW -> palette.ink2
         stock.tungsten || id.contains("800t") || id.contains("500t") -> palette.curveBlue
         stock.slide && (id.contains("velvia") || id.contains("provia")) -> palette.curveGreen
         stock.slide && id.contains("kodachrome") -> palette.curveAmber
@@ -747,10 +753,17 @@ private fun SprocketRow(color: Color, count: Int = 5) {
 fun SpectralSensitivityCard(
     stock: Stock,
     mountedFilter: LensFilter?,
+    mountedBWFilter: BWContrastFilter? = null,
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalOpticalPalette.current
     val shape = RoundedCornerShape(7.dp)
+    val activeFilterTag = when {
+        stock.isBW && mountedBWFilter != null -> "380 — 780 NM · ${mountedBWFilter.shortTitle.uppercase()} CURVE"
+        mountedFilter != null -> "380 — 780 NM · ${mountedFilter.code} CURVE"
+        else -> "380 — 780 NM"
+    }
+    val filterActive = (stock.isBW && mountedBWFilter != null) || (!stock.isBW && mountedFilter != null)
 
     Column(
         modifier = modifier
@@ -766,18 +779,18 @@ fun SpectralSensitivityCard(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = "81λ SPECTRAL SENSITIVITY",
+                text = if (stock.isBW) "81λ SILVER-HALIDE RESPONSE" else "81λ SPECTRAL SENSITIVITY",
                 fontSize = 8.5.sp,
                 fontFamily = FontFamily.Monospace,
                 letterSpacing = 1.0.sp,
                 color = palette.ink2,
             )
             Text(
-                text = if (mountedFilter != null) "380 — 780 NM · ${mountedFilter.code} CURVE" else "380 — 780 NM",
+                text = activeFilterTag,
                 fontSize = 8.5.sp,
                 fontFamily = FontFamily.Monospace,
                 letterSpacing = 0.8.sp,
-                color = if (mountedFilter != null) palette.signal else palette.ink2,
+                color = if (filterActive) palette.signal else palette.ink2,
             )
         }
 
@@ -796,6 +809,70 @@ fun SpectralSensitivityCard(
                 drawLine(gridColor, Offset(x, 2f), Offset(x, h - 2f), strokeWidth = 1f)
             }
 
+            if (stock.isBW) {
+                // Authentic single silver-halide emulsion sensitivity curve
+                fun bwSensitivity(nm: Double): Double {
+                    fun sig(x: Double) = 1.0 / (1.0 + exp(-x))
+                    return when (stock.id) {
+                        "ortho80" -> (0.95 * sig((nm - 385.0) / 8.0) * (1.0 - sig((nm - 572.0) / 6.5)) +
+                            0.18 * exp(-0.5 * ((nm - 545.0) / 28.0).let { it * it })).coerceIn(0.0, 1.0)
+                        "acros100" -> (0.92 * sig((nm - 390.0) / 9.0) * (1.0 - sig((nm - 635.0) / 10.0)) +
+                            0.10 * exp(-0.5 * ((nm - 540.0) / 45.0).let { it * it })).coerceIn(0.0, 1.0)
+                        "delta100" -> (0.90 * sig((nm - 390.0) / 9.0) * (1.0 - sig((nm - 655.0) / 10.0))).coerceIn(0.0, 1.0)
+                        "hp5plus", "doublex5222" -> (0.92 * sig((nm - 390.0) / 9.0) * (1.0 - sig((nm - 665.0) / 11.0))).coerceIn(0.0, 1.0)
+                        else -> (0.94 * sig((nm - 390.0) / 9.0) * (1.0 - sig((nm - 660.0) / 10.0))).coerceIn(0.0, 1.0)
+                    }
+                }
+                val fillPath = Path().apply { moveTo(0f, h - 2f) }
+                val strokePath = Path()
+                for (s in 0..80) {
+                    val nm = 380.0 + s * 5.0
+                    val t = s / 80.0
+                    val v = bwSensitivity(nm)
+                    val px = (t * w).toFloat()
+                    val py = h - 4f - (v * (h - 10f)).toFloat()
+                    fillPath.lineTo(px, py)
+                    if (s == 0) strokePath.moveTo(px, py) else strokePath.lineTo(px, py)
+                }
+                fillPath.lineTo(w, h - 2f)
+                fillPath.close()
+                drawPath(fillPath, color = palette.ink.copy(alpha = 0.14f))
+                drawPath(strokePath, color = palette.ink.copy(alpha = 0.90f), style = Stroke(width = 1.6.dp.toPx()))
+
+                if (mountedBWFilter != null) {
+                    fun wrattenT(nm: Double): Double {
+                        fun sig(x: Double) = 1.0 / (1.0 + exp(-x))
+                        return when (mountedBWFilter) {
+                            BWContrastFilter.W8 -> 0.92 * sig((nm - 485.0) / 8.0)
+                            BWContrastFilter.W21 -> 0.92 * sig((nm - 555.0) / 7.0)
+                            BWContrastFilter.W25 -> 0.92 * sig((nm - 595.0) / 6.5)
+                            BWContrastFilter.W11 -> (0.76 * exp(-0.5 * ((nm - 530.0) / 48.0).let { it * it }) +
+                                0.08 * sig((nm - 680.0) / 15.0)).coerceIn(0.0, 0.92)
+                        }
+                    }
+                    val filterColor = when (mountedBWFilter) {
+                        BWContrastFilter.W8 -> Color(0xFFEBC846)
+                        BWContrastFilter.W21 -> Color(0xFFE8862D)
+                        BWContrastFilter.W25 -> Color(0xFFD93F35)
+                        BWContrastFilter.W11 -> Color(0xFF4CA86B)
+                    }
+                    val fPath = Path()
+                    for (s in 0..80) {
+                        val nm = 380.0 + s * 5.0
+                        val px = ((s / 80.0) * w).toFloat()
+                        val py = h - 4f - (wrattenT(nm) * (h - 10f)).toFloat()
+                        if (s == 0) fPath.moveTo(px, py) else fPath.lineTo(px, py)
+                    }
+                    drawPath(
+                        path = fPath,
+                        color = filterColor.copy(alpha = 0.92f),
+                        style = Stroke(
+                            width = 1.5.dp.toPx(),
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 7f), 0f),
+                        ),
+                    )
+                }
+            } else {
             val baseline = stock.baseline?.sensitivity
             if (baseline != null && baseline.size >= 3 && baseline.all { it.size >= 8 }) {
                 // baseline.sensitivity order is [R, G, B] in log or linear scale; normalize cleanly
@@ -872,6 +949,7 @@ fun SpectralSensitivityCard(
                         pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 7f), 0f),
                     ),
                 )
+            }
             }
         }
 

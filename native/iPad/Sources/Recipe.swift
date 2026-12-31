@@ -81,6 +81,8 @@ struct Recipe: Codable {
         let bw_filter: BWContrastFilter?
         let bw_grade: Double?
         let bw_tone: BWPaperTone?
+        let bw_split_soft: Double?
+        let bw_split_hard: Double?
         let filter_81c: Bool
         let lens_filter: LensFilter?
         let area_grain, stock_grain, wide_tiff, one_light, auto_exposure, highlight_recovery: Bool?
@@ -139,6 +141,8 @@ struct Recipe: Codable {
                             bw_filter: edit.activeBWFilter,
                             bw_grade: (stock.isBW && abs(edit.effectiveBWGrade - 2.0) > 1e-4) ? (edit.effectiveBWGrade * 100).rounded() / 100 : nil,
                             bw_tone: edit.activeBWTone,
+                            bw_split_soft: edit.isBWSplitGrade ? ((edit.bwSplitSoft ?? 0.0) * 1000).rounded() / 1000 : nil,
+                            bw_split_hard: edit.isBWSplitGrade ? ((edit.bwSplitHard ?? 0.0) * 1000).rounded() / 1000 : nil,
                             filter_81c: edit.filter, lens_filter: edit.lens_filter,
                             area_grain: edit.areaGrain, stock_grain: edit.stockGrain, wide_tiff: edit.wideTIFF ?? false,
                             one_light: edit.oneLight == true ? true : nil, auto_exposure: frame.raw && edit.autoExposure == true,
@@ -229,6 +233,9 @@ struct Recipe: Codable {
             throw Failure("Unknown print paper.")
         }
         if let bg = s.bw_grade, !(0.0...5.0).contains(bg) { throw invalid }
+        if let bs = s.bw_split_soft, !(-2.0...2.0).contains(bs) { throw invalid }
+        if let bh = s.bw_split_hard, !(-2.0...2.0).contains(bh) { throw invalid }
+        let hasSplit = frame.stocks[index].isBW && (s.bw_split_soft != nil || s.bw_split_hard != nil)
         if let burn = s.enlarger_burn, !EnlargerBurn.valid(burn) { throw invalid }
         var edit = Edit(crop: s.crop, geometry: s.geometry?.canonical, intent: s.intent, subject: s.subject, finish: f, filter: s.filter_81c, lens_filter: s.lens_filter,
                         areaGrain: s.area_grain ?? (s.stock_grain == true && s.virtual == nil),
@@ -251,6 +258,8 @@ struct Recipe: Codable {
                         bwFilter: frame.stocks[index].isBW ? s.bw_filter : nil,
                         bwGrade: (frame.stocks[index].isBW && s.bw_grade != nil && abs((s.bw_grade ?? 2.0) - 2.0) > 1e-4) ? s.bw_grade : nil,
                         bwTone: (frame.stocks[index].isBW && s.bw_tone != .neutralFB) ? s.bw_tone : nil,
+                        bwSplitSoft: hasSplit ? (s.bw_split_soft ?? 0.0) : nil,
+                        bwSplitHard: hasSplit ? (s.bw_split_hard ?? 0.0) : nil,
                         virtual: s.virtual,
                         index: index, assisted: s.assist)
         // The curve replaces gain entirely. Only a scalar profile or meter

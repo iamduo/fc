@@ -2,7 +2,7 @@
 
 **Complete feature set, physical simulation architecture, and cross-platform reference** · Covers Mac (`Film Computer.app`), Mac Field (`Film Computer Field.app`), iPad (`FilmComputerPad`), Android (Darkroom + Spectral Camera), and CLI (`./film`).
 
-> **Interactive Optical Field Manual:** Open **[docs/UserGuide/index.html](UserGuide/index.html)** locally in any browser for live interactive labs (Darkroom / D50 Light Table switcher, real 81-band spectral & Wratten filter workbench, live 3×3 DIR matrix, procedural two-population grain loupe, draggable Vernier tape, and 39-emulsion vault).
+> **Interactive Optical Field Manual:** Open **[docs/UserGuide/index.html](UserGuide/index.html)** locally in any browser for live interactive labs (Darkroom / D50 Light Table switcher, real 81-band spectral & Wratten filter workbench, live 3×3 DIR matrix, procedural two-population grain loupe, draggable Vernier tape, and 45-emulsion vault).
 > **UI & Visual Design Standard:** See **[Film-Computer-Design-Standard.md](../Film-Computer-Design-Standard.md)** and its interactive specimen manual **[docs/Design-Standard/index.html](Design-Standard/index.html)**.
 > Looking for a quick step-by-step UI walkthrough? Start with **[Develop, Output and Finish](ScanGuide/README.md)**.
 > Looking for product philosophy, benchmarks, and research roadmap? See the **[Master Strategy](../Film-Computer-Strategy.md)**.
@@ -22,7 +22,7 @@
    - [Stage 6 · Adjacency Effects & Two-Population Density-Varying Grain](#stage-6--adjacency-effects--two-population-density-varying-grain)
    - [Stage 7 · Enlarger Print, Lab Timing, Direct Scanner & Slide Viewing](#stage-7--enlarger-print-lab-timing-direct-scanner--slide-viewing)
    - [Stage 8 · Post-Development Finish, Geometry & Delivery](#stage-8--post-development-finish-geometry--delivery)
-3. [Film Stock Catalog (All 39 Emulsions)](#3-film-stock-catalog-all-39-emulsions)
+3. [Film Stock Catalog (All 45 Emulsions)](#3-film-stock-catalog-all-45-emulsions)
 4. [Darkroom Workflow & Feature Set](#4-darkroom-workflow--feature-set)
    - [Develop, Output & Finish Stages](#develop-output--finish-stages)
    - [Optical Instrument v3 Interface & Vernier Controls](#optical-instrument-v3-interface--vernier-controls)
@@ -53,7 +53,7 @@ All five interfaces share the same mathematical model and produce bit-compatible
 |---|---|---|
 | **Computational Reference** | Python (`filmcomputer/*.py`) | Double-precision spectral integration, profile compilation, CLI `./film`, private visual log, and golden parity reference. |
 | **Shared Native Core** | C++17 + Objective-C++ + Metal + LibRaw 0.22.2 (`native/iPad/Core/`, `filmcomputer/*_kernel.cpp`, `*.hpp`) | Compiled directly into Mac (`Film Computer.app`), Mac Field (`Film Computer Field.app`), iPad (`FilmComputerPad`), and Android JNI (`libfilmcomputer_jni.so`, `arm64-v8a` & `x86_64`). Zero runtime Python dependency in native apps. |
-| **Calibration Packs (`.fcp` / `0x4643500B`)** | Packed by `native/iPad/prepare.py` | Compact binary material packs (`shared.fcp` global spectral mesh + 39 `<stock>.fcp` files embedding all 4 negative output calibrations, asymmetric 3×3 DIR matrices, two-population grain tables, and layered halation tables; `catalog.json` metadata & camera profiles). |
+| **Calibration Packs (`.fcp` / `0x4643500B`)** | Packed by `native/iPad/prepare.py` | Compact binary material packs (`shared.fcp` `0x46435332` global spectral mesh + 4 illuminant SPDs, plus 45 `<stock>.fcp` files embedding all 5 negative output calibrations including `drum_scan`, asymmetric 3×3 DIR matrices, two-population grain tables, layered halation tables, and 6 81-band B&W silver-halide sheet packs; `catalog.json` metadata & camera profiles). |
 | **GPU Real-Time Preview** | Metal (`Preview.metal` on Mac/iPad; `preview.metal` in Python) & OpenGL ES 3.0 (`SpectralGlRenderer.kt` on Android Camera) | Interactive ~2 ms previews on Apple GPUs (verified to ≤ 1 LSB / 16-bit vs CPU across all 39 stocks) and live Camera2 viewfinder rendering on Android. |
 | **Recipe Exchange (`.film.json`)** | `filmcomputer.photo.1` & `filmcomputer.photo.2` | Self-verifying JSON sidecars pinning source SHA-256, RAW exposure mode/anchor, stock revision, exact renderer SHA-256, Lab Tech decision, Stock Lab variation, crop/straighten geometry, and optional Finish edits. |
 
@@ -152,7 +152,7 @@ Digital sensors clip hard at `1.0` per channel, causing harsh white cutoffs or f
 
 *Source:* `filmcomputer/optics.py`, `filmcomputer/halation.py`, `native/iPad/Core/Render.cpp`, `native/iPad/Core/Preview.metal`
 
-- **Physical Gate Scaling (`Film format`):** Every spatial optical effect is parameterized in physical **micrometers (`µm`)** and scaled by the virtual film frame's long edge (`16, 24, 36, 56, 69, 90, 120 mm` — default `36 mm` full-frame). Moving from 36 mm to 90 mm large format shrinks optical blur, halation radius, and grain size to 40% of their linear screen scale at the same pixel resolution.
+- **Physical Gate Scaling (`Film format`):** Every spatial optical effect is parameterized in physical **micrometers (`µm`)** and scaled by the virtual film frame's long edge (`16, 24, 36, 56, 69, 90, 120, 200 mm` — default `36 mm` full-frame, up to `200 mm` for 8×10 sheet film). Moving from 36 mm to 90 mm or 200 mm large format shrinks optical blur, halation radius, and grain size proportionally at the same pixel resolution.
 - **Emulsion Scatter & Tail PSF:** Each stock's datasheet MTF is modeled as a per-channel two-component Gaussian scatter + wide optical tail applied to linear exposure before development.
 - **Remjet-Free 81-Band Layered Halation (CineStill 800T):** Standard stocks include subtle anti-halation scatter, whereas CineStill 800T (Kodak Vision3 500T with its carbon remjet backing removed) runs a dedicated **81-band layered Beer–Lambert optical transport model** (`halation.py`): light passes through the blue, green, and red emulsion layers, reflects off the polyester base / air interface via an **8-term separable multi-bounce Fresnel & total internal reflection (TIR) ring PSF** plus a **diffuse pressure-plate bounce**, and re-exposes the bottom red-sensitive layer from behind. At the `1.0` default slider it delivers `32.3%` red / `3.4%` green / `0%` blue return with exact energy conservation on uniform fields (zero global red cast).
 
@@ -209,8 +209,13 @@ Each emulsion layer converts log-10 relative exposure `h = log10(E / 0.18) + shi
 - **Negative Optical Enlarger Printing (33³ Printer LUT + 49³–81³ Display LUT):**
   - A 3,200 K tungsten enlarger lamp passes through dichroic cyan/magenta/yellow filtration (controlled by **Warmth** and **Tint**), transmits through the negative's 81-band cyan/magenta/yellow dye spectra + orange masking couplers, exposes a real photographic print medium (**Kodak Portra Endura**, **Fujifilm Crystal Archive Type II**, or **Kodak 2383** theatrical motion-picture print stock), develops the paper's own H&D curves, and views the reflection/projection print under **D50** lighting.
   - **Higher Print Exposure / Printer Exposure darkens the print**—just like a real darkroom enlarger timer.
-- **Direct Negative Scanning (`Lab Scan M`):**
-  - Skips photographic paper entirely and digitizes the simulated negative through **ISO 5-3 Status M spectral densitometry**, exact 3×3 Jacobian dye unmixing (matched to asymmetric DIR with `scanStrength = 0`), midtone slope normalization, datasheet-solved ColorChecker matrix, and Stephen Hill's ACES RRT+ODT tone curve pinned to exact `0.18` middle gray. Higher **Scan Balance** darkens the scan.
+- **Direct Negative Scanning (`Lab Scan M` & `4×5 Drum Scan`):**
+  - **Lab Scan M** skips photographic paper entirely and digitizes the simulated negative through **ISO 5-3 Status M spectral densitometry**, exact 3×3 Jacobian dye unmixing (matched to asymmetric DIR with `scanStrength = 0`), midtone slope normalization, datasheet-solved ColorChecker matrix, and Stephen Hill's ACES RRT+ODT tone curve pinned to exact `0.18` middle gray. Higher **Scan Balance** darkens the scan.
+  - **4×5 PMT Drum Scan (`drum_scan`, opt-in 5th output):** Packed into all 25 color negative `.fcp` files (`isScanner = 2`), modeling a fluid-mount photomultiplier drum scanner with a D-min-calibrated wide-latitude Hill tone curve (`10.09` stops dynamic range, exact `0.1800` gray anchor) and clean shadow-to-highlight separation for medium- and large-format negatives. Higher **PMT Gain** darkens the scan.
+- **Enlarger-Space Optical Dodge & Burn (`enlarger_burn`, opt-in):**
+  - Applies graduated sky/horizon (`grad_ev`, `grad_y`, `grad_feather`, `grad_angle`) and radial (`rad_ev`, `rad_x`, `rad_y`, `rad_radius`, `rad_feather`, `rad_invert`) dodging/burning directly in `log10` enlarger exposure space *before* paper H&D curves and Beer–Lambert dye formation—matching real darkroom burning with `0.0000` unburned ground drift and pixel-identical behavior across full-frame exports and 1:1 tiles. Mac and iPad provide interactive on-canvas Rebate-Gold horizon and radial drag handles (`Guides` toggle).
+- **81-Band Spectral B&W Sheet Film, Wratten Filters, Multigrade & Physical Split-Grade Baryta Printing (opt-in):**
+  - Six single-layer silver-halide emulsions (**Fuji Acros 100 II**, **Kodak Tri-X 400**, **Ilford Delta 100**, **Ilford HP5 Plus 400**, **Kodak Double-X 5222**, and true orthochromatic **Ilford Ortho Plus 80** with a 570–585 nm red cutoff) paired with four physical Kodak Wratten pre-emulsion absorption filters (**#8 Yellow** `W8`, **#21 Orange** `W21`, **#25 Red** `W25`, **#11 Green** `W11`), continuous **Multigrade G0–G5** paper contrast (`bw_grade`), true **Physical Split-Grade Printing** (`bw_split_soft` Soft G0 + `bw_split_hard` Hard G5 dual-exposure silver formation `D_max·(1 − (1 − f₀)(1 − f₅))` anchored to exact `0.1800` Zone V), and three 81-band D50 baryta fiber paper reflectance tones (**Neutral FB**, **Warmtone FB**, **Selenium FB**).
 - **Tungsten Lab Timing (40%) vs Strict One-Light (`0%`):**
   - On **CineStill 800T** and the **6 tungsten cinema Under Review stocks** (`vision3_200t`, `vision3_500t`, `eterna500`, `eterna_vivid500`, `exr_100t`, `eastman_5247`), **Balanced** mode decodes RAWs on a fixed daylight gate (`use_camera_wb = False`) so the true scene color temperature hits the 3,200 K emulsion, then applies **40% Lab Timing** via the enlarger using the RAW's `daylight_wb / camera_wb` Rec.2020 ratio (`scene_wb`)—preserving 60% of the authentic tungsten warmth, cool daylight blue, and fluorescent crossover while keeping prints balanced (non-RAWs fall back to a `4050 K` mired-midpoint enlarger).
   - Switching **Lab balance** to **One-light** (RAW only) locks fixed daylight decode on every stock and disables Lab Timing (`0%`, strict `3200 K` enlarger on tungsten stocks—ideal for pairing with an `85B` filter outdoors).
@@ -226,15 +231,15 @@ Each emulsion layer converts log-10 relative exposure `h = log10(E / 0.18) + shi
 
 - **Non-Destructive Digital Finish (`filmcomputer.photo.2`):** Operates on the developed, pre-gamut linear RGB image (`pad_render_pregamut`) without touching film exposure or print chemistry; neutral Finish defaults automatically stay on `filmcomputer.photo.1`.
 - **Linear Crop & Straighten:** Continuous straighten (`−45°..+45°` with inscribed-rectangle clamping so zero black corners appear), lossless 90° rotate/flip, and Catmull-Rom bicubic resampling run in linear RGB before display gamut compression.
-- **Smooth Gamut Compression & Encoding:** Out-of-gamut Rec.2020 colors compress smoothly above 85% saturation edge toward luminance before encoding into 16-bit PNG/TIFF or 8-bit JPEG/HEIC sRGB (`60–100%` quality, optional post-crop long-edge resize `Original / 4096 / 3000 / 2048 / 1600 / 1080 px`, never upscaling) with source EXIF/GPS/IPTC preservation enabled by default.
+- **Smooth Gamut Compression & Wide-Gamut / EDR Encoding (`output_space`):** Out-of-gamut Rec.2020 colors compress smoothly above 85% saturation edge toward luminance before encoding into default 8-bit/16-bit sRGB, or opt-in **Display P3** (`display_p3`, 16-bit Display P3 PNG/TIFF + wide-gamut preview) and **Optical EDR 2.5× / 4×** (`edr_2_5` / `edr_4_0`, Rec.2100 ST 2084 PQ 16-bit PNG/TIFF at 203-nit SDR white reference preserving exact `0.1800` middle gray; JPEG exports safely fall back to Display P3). Supports adjustable quality (`60–100%`, default `96%`), optional post-crop long-edge resize (`Original / 4096 / 3000 / 2048 / 1600 / 1080 px`, never upscaling), and source EXIF/GPS/IPTC preservation by default.
 
 ---
 
-## 3. Film Stock Catalog (All 39 Emulsions)
+## 3. Film Stock Catalog (All 45 Emulsions)
 
-![Figure 07 · Emulsion Vault — All 39 Emulsions Grouped by Family](assets/user-guide/07-emulsion-vault.svg)
+![Figure 07 · Emulsion Vault — Emulsions Grouped by Family](assets/user-guide/07-emulsion-vault.svg)
 
-All 39 stocks are grouped by family in the **Emulsion Vault** picker across Mac, Field, iPad, Android, and CLI. Every color negative defaults to its stock-native output and can switch freely among all 4 outputs (`Endura`, `Crystal Archive`, `Kodak 2383`, `Lab Scan M`).
+All 45 stocks are grouped by family in the **Emulsion Vault** picker across Mac, Field, iPad, Android, and CLI (`13` Released, `26` Under Review, and `6` opt-in **B&W Sheet · Lab** emulsions appended after existing indices so saved indices never shift). Every color negative defaults to its stock-native output and can switch freely among all 5 outputs (`Endura`, `Crystal Archive`, `Kodak 2383`, `Lab Scan M`, `4×5 Drum Scan`).
 
 ### Released Stocks (13)
 
@@ -267,6 +272,19 @@ Categorized into three sub-groups in the Emulsion Vault picker across all platfo
 - **Reversal (7, all `v2-lightbox` / `v1`, Lightbox + Lab Scan):**
   - **Velvia 50** (`velvia50`), plus 6 archival vector-PDF emulsions cross-validated against fresh Wolf Faust IT8.7/1 spectral archives: **Fujichrome Astia 100F** (`astia100f`, gentle portrait highlights), **Fujichrome Provia 400X** (`provia400x`), **Fujichrome T64** (`t64`, 3,200 K tungsten slide—no enlarger; warms with `85B`), **Ektachrome E100VS** (`e100vs`, 3-channel RGB MTF), **Kodachrome 25** (`kodachrome25`, 122% MTF adjacency peak), and **Kodachrome 200** (`kodachrome200`, RMS 16).
 
+### B&W Sheet · Lab Emulsions (6 — 81-Band Silver-Halide Darkroom)
+
+| Stock | CLI ID | Spectral Response | Grain / Halation | Character |
+|---|---|---|---|---|
+| **Fujifilm Neopan Acros 100 II** | `acros100` | Orthopanchromatic (635 nm red roll-off) | Ultra-fine `2.2 µm` | Deep skies, smooth tonal transitions, crisp architectural micro-contrast. |
+| **Kodak Tri-X 400** | `trix400` | Classic panchromatic (`660 nm`) | Classic cubic `4.2 µm` | Iconic punchy midtones, organic shoulder, gritty high-speed character. |
+| **Ilford Delta 100** | `delta100` | Core-shell panchromatic (`655 nm`) | Fine `2.4 µm` | Linear tonal separation, high resolution for medium/large format. |
+| **Ilford HP5 Plus 400** | `hp5plus` | Wide-latitude panchromatic (`665 nm`) | Organic `4.4 µm` | Open shadows, generous highlight latitude, classic documentary look. |
+| **Kodak Double-X 5222** | `doublex5222` | Motion-picture panchromatic (`665 nm`) | Cinema `4.1 µm` + elevated halation (`6.8%`) | S-curve noir contrast and luminous silver-halide highlight bloom. |
+| **Ilford Ortho Plus 80** | `ortho80` | **True Orthochromatic** (`570–585 nm` red cutoff) | Ultra-fine `2.1 µm` | Red-blind response: darkens reds/skin blemishes, brightens blues/foliage. |
+
+All 6 B&W emulsions mount directly on the primary rail with the 5-slot **Wratten B&W Contrast Bay** (`Bare`, `#8 Y`, `#21 O`, `#25 R`, `#11 G`), **Multigrade G0–G5** or **Physical Split-Grade (`Soft G0` + `Hard G5`)**, **Baryta Fiber Paper Tone** (`Neutral FB`, `Warmtone FB`, `Selenium FB`), **Enlarger Dodge & Burn**, and **Optical Lab** controls.
+
 ---
 
 ## 4. Darkroom Workflow & Feature Set
@@ -283,7 +301,7 @@ Categorized into three sub-groups in the Emulsion Vault picker across all platfo
 | Stage | Controls | What It Changes |
 |---|---|---|
 | **Develop** | **Film Exposure** (`±3 EV`); **Advanced Film Calibration** (`Warmth ±0.60`, `Tint ±0.45` on slides); **Film Stock** & **Film Settings** | Light reaching the film emulsion before chemical development. For slides, Warmth & Tint shift simulated layer exposures before development and affect *both* Lightbox and Lab Scan. |
-| **Output** | Negatives: **Endura / Crystal Archive / Kodak 2383 / Lab Scan M**, **Print / Printer Exposure / Scan Balance** (`±2 EV`), **Warmth**, **Tint**, **Compare 4**. Slides: **Lightbox / Lab Scan**. | Physical printing paper, motion-picture print, direct Status M scan, or transparency viewing mode. Opening Output never alters Film Exposure; Neutral, Original 01, and Instant skip Output and Finish. |
+| **Output** | Negatives: **Endura / Crystal Archive / Kodak 2383 / Lab Scan M / 4×5 Drum Scan**, **Print / Printer Exposure / Scan Balance / PMT Gain** (`±2 EV`), **Warmth**, **Tint**, **Compare 5**. B&W: **Enlarger Exposure**, **Baryta Tone** (`Neutral / Warmtone / Selenium`), **Multigrade G0–G5** or **Split-Grade G0+G5**. Slides: **Lightbox / Lab Scan**. Also: **Display P3 / Optical EDR** and **Enlarger Dodge & Burn** (with draggable on-canvas guides on Mac & iPad). | Physical printing paper, motion-picture print, direct Status M or PMT drum scan, B&W multigrade/split-grade baryta fiber print, or transparency viewing mode. Opening Output never alters Film Exposure; Neutral, Original 01, and Instant skip Output and Finish. |
 | **Finish** | **Tone** (`Digital Exposure ±3 EV`, Midtones, Contrast, Shadows, Highlights, Input Clip, Black/White levels, Roll-off, Fade, Glow, 6 Profiles), **Color** (Neutral Sample, Suggested Balance, Global Warmth/Tint/Saturation, 3-way Tonal Color with mask overlay, 4 treatments), **Detail** (Edge Sharpening, Grain/Chroma Smoothing, 1:1 native check), **Inspect** (Native Loupe, Clipping Overlay, 5 Scopes). | Independent, non-destructive post-development digital polish saved in `filmcomputer.photo.2`. Each negative output retains its own separate Finish draft. |
 
 ### Optical Instrument v3 Interface & Vernier Controls
@@ -319,7 +337,7 @@ Open **Film Stock → Open in Stock Lab…** on any film stock to modify its und
 
 ### Finish Workspace, Scopes, Proofs & Presets
 
-- **Compare 4 Outputs:** Side-by-side 2×2 grid of `Endura`, `Crystal Archive`, `Kodak 2383`, and `Lab Scan M` sharing the exact same negative development, Lab Tech decision, framing, and grain seed; toggle between **Saved finishes** (each output's own draft) and **Same settings** (audition one Finish across all four outputs) with linked detail crops.
+- **Compare 5 Outputs:** Side-by-side grid of `Endura`, `Crystal Archive`, `Kodak 2383`, `Lab Scan M`, and `4×5 Drum Scan` sharing the exact same negative development, Lab Tech decision, framing, and grain seed; toggle between **Saved finishes** (each output's own draft) and **Same settings** (audition one Finish across all five outputs) with linked detail crops.
 - **1:1 Native Detail & Scopes:** Inspect sharpening and grain smoothing at exact 1:1 native pixels (with full optical + detail tile margin padding so edges match full export), drag a live native **Loupe**, hold **Clipping** or **Bypass**, and read real-time **Histogram**, **Tone Curve**, **Waveform**, **RGB Parade**, **Vectorscope**, and **Color-by-Brightness** zone casts.
 - **Drag-Coalesced History, Named Proofs & Presets:** Save multiple named Proofs per photograph and **Pin & Compare** (`Side by side`, `Stacked`, or `Wipe`). Export/import portable `filmcomputer.preset.1` (`.fcpreset.json`) Finish presets to reuse tone/color/detail curves across photographs.
 
@@ -370,7 +388,9 @@ Film Computer **never silently alters an existing saved edit or exported recipe*
   - **CineStill 800T:** `v7 · Fidelity (default)`, `v5 · Standard`, plus optional `Experiments → 15D · Highlight recovery` (`cinestill800t-15d-v1`, RAW-only, when local `.fcv` pack is built).
   - **All 23 other color negatives:** `v2 · Fidelity (default)`, `v1 · Standard`.
   - **Ektachrome 100:** `v3 · Lightbox (default)`, `v2 · Area grain`, `v1 · Point grain`, `Stock grain · Experimental`, plus optional `Experiments → R10A / R11 / R14 / R15 / R16 / R17` when local E100 packs are built.
-- **CLI Rollback Flags:**
+- **CLI Opt-In Darkroom & Rollback Flags:**
+  - `--material bw --bw-stock <acros100|trix400|delta100|hp5plus|doublex5222|ortho80>` with `--bw-filter <W8|W21|W25|W11>`, `--bw-grade <0..5>`, `--bw-split-soft <EV> --bw-split-hard <EV>`, and `--bw-tone <neutral_fb|warmtone_fb|selenium_fb>`.
+  - `--paper drum_scan`, `--output-space <srgb|display_p3|edr_2_5|edr_4_0>`, `--chemical-acutance`, `--lens-glass <subtle|vintage>`, `--dev-process <pull_1|push_1|push_2>`, `--scene-light <tungsten|fluorescent|warm_led|sodium>`, and `--burn-grad*` / `--burn-rad*` for enlarger-space optical dodge & burn.
   - `--legacy-negative` restores the prior standard negative release (`v2` on Portra 400, `v5` on CineStill 800T, `v1` on all other negatives).
   - Granular toggles `--no-highlight-recovery`, `--no-asymmetric-dir`, `--no-two-pop-grain`, and `--no-bayer-chroma-clean` allow isolating individual stages for diagnostics or A/B comparisons.
   - `--replay <print.film.json>` strictly reproduces any saved print.
@@ -386,20 +406,20 @@ Knowing what a simulator **intentionally leaves out** (and where physics stops) 
 
 ### Tested Research Ideas Deliberately Kept Out of Default Looks
 
-During controlled experiments on 102 MP Hasselblad X2D `.3FR` scenes and spectral benchmarks, four additional physical mechanisms were evaluated and intentionally **excluded from default looks** because they introduce film's undesirable artifacts or fragile calibration failure modes:
+During controlled experiments on 102 MP Hasselblad X2D `.3FR` scenes and spectral benchmarks, four additional physical mechanisms were evaluated and intentionally **excluded from default looks** because they introduce film's undesirable artifacts or fragile calibration failure modes (two of them—Illuminant Priors and Zone System Push/Pull—are now exposed strictly as **opt-in Optical Lab controls**, off by default):
 
-| Candidate | What It Models | Why It Is Excluded From Defaults |
+| Candidate | What It Models | Default Status & Rationale |
 |---|---|---|
-| **Illuminant-Aware Spectral Priors (T1.1)** | Reconstructing spectra under non-daylight lamps (FL11 fluorescent, HP1 sodium streetlight, warm LED) instead of D55. | Reintroduces sickly green fluorescent skin and heavy amber casts; under mixed lighting (daylight window + warm indoor lamps), a single global lamp prior twists the daylight region into unnatural hues. Should only ever exist as an explicit opt-in scene-light switch. |
-| **Real Push/Pull Chemistry (T2.2)** | Physical +1/+2 stop push development curves with toe compression, shadow crossover, and clumpy grit. | Intentionally degrades clean shadows and skin contrast; great as an opt-in creative mood, harmful as an everyday default. |
-| **Direct Camera CFA → Film Mapping (T2.3)** | Bypassing RGB reconstruction by mapping raw camera spectral sensitivities straight to emulsion layers. | Fragile to tiny calibration errors: a 5% channel gain drift spiked error (`0.23 → 0.38` stops, severe misses `15 → 70`), and narrowband RGB LEDs still produced severe outliers. |
-| **Finite f/8 Enlarger Optics (Tier 3 / R7)** | Optical MTF blur of a physical darkroom enlarger lens projecting onto paper. | Added virtually zero color improvement (`7.38` vs `7.39 ΔE₀₀`) while imposing a pure resolution tax on 102 MP micro-detail. |
+| **Illuminant-Aware Spectral Priors (T1.1)** | Reconstructing spectra under non-daylight lamps (`tungsten`, `fluorescent` FL11, `warm_led`, `sodium` HP1) instead of D55. | **Opt-in only (Optical Lab):** Reintroduces sickly green fluorescent skin and heavy amber casts; under mixed lighting (daylight window + warm indoor lamps), a single global lamp prior twists the daylight region into unnatural hues. |
+| **Real Push/Pull Chemistry (T2.2 / MF4A)** | Physical N−1 pull and +1/+2 stop push development curves with gamma/toe shifts and matched enlarger retiming. | **Opt-in only (Optical Lab):** Intentionally alters shadow density, contrast, and crossover; valuable for Zone System pull or gritty push moods, harmful as an everyday default. |
+| **Direct Camera CFA → Film Mapping (T2.3)** | Bypassing RGB reconstruction by mapping raw camera spectral sensitivities straight to emulsion layers. | **Excluded:** Fragile to tiny calibration errors: a 5% channel gain drift spiked error (`0.23 → 0.38` stops, severe misses `15 → 70`), and narrowband RGB LEDs still produced severe outliers. |
+| **Finite f/8 Enlarger Optics (Tier 3 / R7)** | Optical MTF blur of a physical darkroom enlarger lens projecting onto paper. | **Excluded:** Added virtually zero color improvement (`7.38` vs `7.39 ΔE₀₀`) while imposing a pure resolution tax on 102 MP micro-detail. |
 
 ### Fundamental Physical & Engineering Limits
 
 1. **RGB-to-Spectrum Metamerism:** Reconstructing 81 wavelengths from 3 camera RGB channels cannot uniquely separate metameric light sources—particularly narrowband RGB LEDs, cheap fluorescents, or sodium vapor lamps (where synthetic 24-patch p95 error rises from `4.38 ΔE₀₀` under D55 to `16.47 ΔE₀₀` under narrowband stress light).
 2. **Physical Photographic Validation Is Deferred:** Emulsion curves, dye spectra, and MTFs come from published manufacturer datasheets and pinned spectral archives, verified by numerical checks and visual review; physical validation against matched lab-developed rolls, prints, and spectrophotometric measurements remains deferred under *Nice to have* in the [Master Strategy](../Film-Computer-Strategy.md#nice-to-have).
-3. **SDR sRGB Output Target:** Final exports target 8-bit/16-bit sRGB (with Display P3 / Rec.2020 wide input precision preserved up to gamut compression). HDR gain maps, PQ/HLG output, and adaptive detail preservation remain outside the current build.
+3. **Output Color Spaces & Adaptive Detail:** Default exports target 8-bit/16-bit sRGB; opt-in **Display P3** and **Optical EDR 2.5× / 4×** (Rec.2100 ST 2084 PQ 16-bit PNG/TIFF) are available across Mac, iPad, Android, and CLI. ISO Gain Map JPEG/HEIC output and adaptive detail preservation remain outside the current build.
 4. **Input-Dependent Headroom:** Pre-film Bayer chroma cleanup and partial highlight recovery require a RAW mosaic; rendered JPEG/HEIC/TIFF inputs remain display-limited and cannot recover highlights clipped before import.
 
 ---
@@ -408,14 +428,18 @@ During controlled experiments on 102 MP Hasselblad X2D `.3FR` scenes and spectra
 
 | Capability | Mac (`Film Computer.app`) | Mac Field | iPad (`FilmComputerPad`) | Android | CLI (`./film`) |
 |---|---|---|---|---|---|
-| **39 Stocks (6+19 Neg, 4+7 Slide, Instant, Original, Neutral)** | Yes | Yes | Yes | Yes | Yes |
+| **45 Stocks (6+19 Neg, 4+7 Slide, 6 B&W Sheet · Lab, Instant, Original, Neutral)** | Yes | Yes | Yes | Yes | Yes |
 | **25-Negative Fidelity (`T1.2` + `T2.1` + `T1.3`)** | Yes (default) | Yes (default) | Yes (default) | Yes (default) | Yes (default) |
-| **Shared Native C++17 + LibRaw 0.22.2 Core (`.fcp` `0x4643500B`)** | Yes (in-process) | Yes (in-process) | Yes (in-process) | Yes (NDK JNI) | Python ref + C++17 |
+| **Shared Native C++17 + LibRaw 0.22.2 Core (`.fcp` `0x4643500B` + `shared.fcp` v2)** | Yes (in-process) | Yes (in-process) | Yes (in-process) | Yes (NDK JNI) | Python ref + C++17 |
 | **GPU Acceleration** | Metal GPU | Metal GPU | Metal GPU | OpenGL ES 3.0 (Live Camera) / CPU (Develop) | Metal (via worker) / CPU |
 | **Camera Exposure RAW Default (X2D v2 curve, S24U `+1.75 EV`, DNG `BaselineExposure`)** | Yes | Yes | Yes | Yes | Yes |
-| **4 Negative Outputs (`Endura`, `CA II`, `2383`, `Lab Scan M`) & Compare 4** | Yes | Yes | Yes | Yes | Yes (`--paper`) |
+| **5 Negative Outputs (`Endura`, `CA II`, `2383`, `Lab Scan M`, `4×5 Drum Scan`) & Compare 5** | Yes | Yes | Yes | Yes | Yes (`--paper`) |
+| **Optical Lab (Chemical Acutance, MF Glass, Push/Pull N−1/+1/+2, Scene Light Priors)** | Yes (opt-in) | Yes (replay) | Yes (opt-in) | Yes (opt-in) | Yes (opt-in flags) |
+| **Display P3 & Optical EDR 2.5× / 4× (Rec.2100 PQ 16-bit PNG/TIFF)** | Yes (XDR + export) | Yes (export) | Yes (XDR + export) | Yes (P3 preview + 16-bit PQ export) | Yes (`--output-space`) |
+| **Enlarger-Space Optical Dodge & Burn (Graduated + Radial)** | Yes (on-canvas guides) | Yes (replay) | Yes (on-canvas guides) | Yes (sliders) | Yes (`--burn-*`) |
+| **B&W Sheet Darkroom (6 Stocks, Wratten `#8/#21/#25/#11`, Multigrade & Split-Grade G0+G5, Baryta Tone)** | Yes (primary rail) | Yes | Yes (primary rail) | Yes (primary rail) | Yes (`--material bw`) |
 | **Slide `Lightbox` / `Lab Scan` & Advanced Film Calibration** | Yes (`Lightbox` default) | Yes | Yes (`Lightbox` default) | Yes (`Lab Scan` default) | Yes (`--slide-view`) |
-| **7 Spectral Wratten Filters & Interactive Filter Data Sheet** | Yes | Yes | Yes | Yes | Yes (`--filter`) |
+| **7 Color Spectral Wratten Filters & Interactive Filter Data Sheet** | Yes | Yes | Yes | Yes | Yes (`--filter`) |
 | **Tungsten 40% Lab Timing & RAW One-Light** | Yes | Yes | Yes | Yes | Yes (`--one-light`) |
 | **Lab Tech Metering & Intents** | Yes (Apple Vision) | Yes (Apple Vision) | Yes (Apple Vision) | Yes (`FaceDetector`) | Yes (Vision / cascade) |
 | **Stock Lab (25-Axis Virtual Emulsions)** | Yes | — | Yes | Yes | Via recipe replay |

@@ -461,7 +461,7 @@ enum BWPaperTone: String, Codable, CaseIterable, Identifiable {
 }
 
 enum FilmOptions {
-    static let gates = [16, 24, 36, 56, 69, 90, 120]
+    static let gates = [16, 24, 36, 56, 69, 90, 120, 200]
     static let intervals = [1.0 / 3, 0.5, 1.0]
 }
 

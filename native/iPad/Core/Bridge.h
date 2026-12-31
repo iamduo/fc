@@ -35,6 +35,10 @@ int pad_stock_set_enlarger_burn(void *stock, const float *params10);
 // Opt-in B&W Silver-Gelatin Multigrade Baryta Fiber paper configuration (B&W stocks only).
 // paperGrade: 0.0..5.0 (default 2.0), bwTone: 0 = neutral_fb, 1 = warmtone_fb, 2 = selenium_fb.
 int pad_stock_set_bw_paper(void *stock, double paperGrade, int bwTone);
+// Opt-in B&W physical Split-Grade VC paper (Grade 0 soft + Grade 5 hard dual exposure).
+// splitActive: 0 = single grade, 1 = split-grade (splitSoft/splitHard in -2.0..+2.0 EV).
+int pad_stock_set_bw_paper_split(void *stock, double paperGrade, int bwTone,
+                                 int splitActive, double splitSoft, double splitHard);
 void *pad_stock_timed(const char *file, const double *sceneWB);
 void *pad_stock_timed_paper(const char *file, const char *paper, const double *sceneWB);
 void *pad_stock_timed_paper_fidelity(const char *file, const char *paper, const double *sceneWB, int asymDir, int twoPopGrain);

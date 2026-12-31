@@ -313,7 +313,7 @@ private struct OutputControl: View {
                 }
             }.pickerStyle(.inline).labelsHidden()
             Divider()
-            Button("Compare 4 Outputs…") { m.openScan(compareOutputs: true) }
+            Button("Compare 5 Outputs…") { m.openScan(compareOutputs: true) }
         } label: {
             DeckLabel(layout: layout, name: active.title, subtitle: m.edit.versionedName)
         }
@@ -323,12 +323,12 @@ private struct OutputControl: View {
         .accessibilityValue(active.title)
         .help("Choose paper, cinema print film or a direct negative scan")
         Button { m.openScan(compareOutputs: true) } label: {
-            Label("Compare 4", systemImage: "square.grid.2x2")
+            Label("Compare 5", systemImage: "square.grid.2x2")
                 .font(.system(size: max(12, layout.font * 0.88)))
                 .foregroundStyle(silver).frame(height: 26).contentShape(Rectangle())
         }.buttonStyle(.plain).padding(.leading, 15)
             .accessibilityIdentifier("output-compare")
-            .help("Compare saved finishes for all four outputs")
+            .help("Compare saved finishes for all five outputs")
     }
 }
 
@@ -529,6 +529,8 @@ private struct OpticalInstrumentRail: View {
             VStack(spacing: compactHeight ? 5 : 8) {
                 if m.editingStage == .output && m.edit.material == "negative" {
                     negativeOutputBar
+                } else if m.editingStage == .output && m.edit.material == "bw" {
+                    bwOutputBar
                 }
                 if m.stageControls.isEmpty {
                     SlideOutputs(m: m, layout: layout)
@@ -617,11 +619,20 @@ private struct OpticalInstrumentRail: View {
                     SpectralSensitivityCard(
                         stockID: m.edit.stockID,
                         mountedFilter: m.edit.lens,
+                        mountedBWFilter: m.edit.material == "bw" ? m.edit.bw_filter : nil,
                         chartHeight: compactHeight ? 30 : (m.editingStage == .output ? 38 : 48)
                     )
 
                     // High-Fidelity Inline Physical Multi-Coated Optical Glass Filter Bay
-                    if m.edit.material != "neutral" {
+                    if m.edit.material == "bw" {
+                        BWWrattenBayInline(
+                            mounted: Binding(
+                                get: { m.edit.bw_filter },
+                                set: { m.edit.bw_filter = $0; m.changed() }
+                            ),
+                            stockID: m.edit.stockID
+                        )
+                    } else if m.edit.material != "neutral" {
                         OpticalFilterBayInline(
                             mounted: Binding(
                                 get: { m.edit.lens },
@@ -780,6 +791,100 @@ private struct OpticalInstrumentRail: View {
         }
     }
 
+    private var bwOutputBar: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                HStack(spacing: 0) {
+                    ForEach(Array(BWPaperTone.allCases.enumerated()), id: \.element) { idx, tone in
+                        if idx > 0 { OpticalHairline(vertical: true).frame(height: 24) }
+                        let active = (m.edit.bw_tone ?? .neutralFB) == tone
+                        Button {
+                            m.edit.bw_tone = tone == .neutralFB ? nil : tone
+                            m.changed()
+                        } label: {
+                            Text(tone.shortTitle.uppercased())
+                                .font(.system(size: 8.5, weight: active ? .semibold : .medium, design: .monospaced))
+                                .tracking(0.5)
+                                .foregroundStyle(active ? p.invInk : p.inkSecondary)
+                                .frame(maxWidth: .infinity).frame(height: 24)
+                                .background(active ? p.invBg : Color.clear)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .background(p.surface, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(p.line, lineWidth: 0.7))
+                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+
+                Button {
+                    if m.edit.isBWSplitGrade {
+                        m.edit.bw_split_soft = nil
+                        m.edit.bw_split_hard = nil
+                    } else {
+                        m.edit.bw_split_soft = 0.0
+                        m.edit.bw_split_hard = 0.0
+                    }
+                    m.changed()
+                } label: {
+                    Text(m.edit.isBWSplitGrade ? "SPLIT G0+G5" : "SPLIT")
+                        .font(.system(size: 8.5, weight: .semibold, design: .monospaced))
+                        .tracking(0.5)
+                        .foregroundStyle(m.edit.isBWSplitGrade ? p.signal : p.inkSecondary)
+                        .padding(.horizontal, 8).frame(height: 24)
+                        .background(p.surface, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .strokeBorder(m.edit.isBWSplitGrade ? p.signal : p.line, lineWidth: 0.8))
+                }
+                .buttonStyle(.plain)
+                .help("Toggle true physical Split-Grade printing (Soft Grade 0 highlights + Hard Grade 5 shadows).")
+            }
+
+            if m.edit.isBWSplitGrade {
+                MeterSlider(
+                    label: String(format: "Soft G0 (%+.2f EV)", m.edit.bw_split_soft ?? 0.0),
+                    value: Binding<Double>(
+                        get: { m.edit.bw_split_soft ?? 0.0 },
+                        set: { next in
+                            m.edit.bw_split_soft = (next * 20).rounded() / 20
+                            if m.edit.bw_split_hard == nil { m.edit.bw_split_hard = 0.0 }
+                            m.changed(slow: true)
+                        }
+                    ),
+                    range: -2...2,
+                    editing: m.groupDrag
+                )
+                MeterSlider(
+                    label: String(format: "Hard G5 (%+.2f EV)", m.edit.bw_split_hard ?? 0.0),
+                    value: Binding<Double>(
+                        get: { m.edit.bw_split_hard ?? 0.0 },
+                        set: { next in
+                            m.edit.bw_split_hard = (next * 20).rounded() / 20
+                            if m.edit.bw_split_soft == nil { m.edit.bw_split_soft = 0.0 }
+                            m.changed(slow: true)
+                        }
+                    ),
+                    range: -2...2,
+                    editing: m.groupDrag
+                )
+            } else {
+                MeterSlider(
+                    label: String(format: "Multigrade (G%.1f)", m.edit.effectiveBWGrade),
+                    value: Binding<Double>(
+                        get: { m.edit.effectiveBWGrade },
+                        set: { next in
+                            let r = (next * 10).rounded() / 10
+                            m.edit.bw_grade = abs(r - 2.0) < 0.01 ? nil : r
+                            m.changed(slow: true)
+                        }
+                    ),
+                    range: 0...5,
+                    editing: m.groupDrag
+                )
+            }
+        }
+    }
+
     private var negativeOutputBar: some View {
         HStack(spacing: 6) {
             HStack(spacing: 0) {
@@ -825,7 +930,7 @@ private struct OpticalInstrumentRail: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("output-compare")
-            .help("Compare all 4 outputs side-by-side")
+            .help("Compare all 5 outputs side-by-side")
         }
     }
 

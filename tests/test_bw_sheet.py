@@ -36,6 +36,8 @@ def _load_core_lib():
     lib.pad_stock_paper_fidelity.restype = C.c_void_p
     lib.pad_stock_set_bw_paper.argtypes = [C.c_void_p, C.c_double, C.c_int]
     lib.pad_stock_set_bw_paper.restype = C.c_int
+    lib.pad_stock_set_bw_paper_split.argtypes = [C.c_void_p, C.c_double, C.c_int, C.c_int, C.c_double, C.c_double]
+    lib.pad_stock_set_bw_paper_split.restype = C.c_int
     lib.pad_stock_set_optical_lab.argtypes = [C.c_void_p, C.c_char_p, C.c_int, C.c_int, C.c_int, C.c_int]
     lib.pad_stock_set_optical_lab.restype = C.c_int
     lib.pad_stock_set_enlarger_burn.argtypes = [C.c_void_p, C.POINTER(C.c_float)]
@@ -127,13 +129,33 @@ class BWSheetFilmTests(unittest.TestCase):
         dr = Darkroom(ph)
         no_fin = Finish(grain=0.0, halation=0.0, diffusion=0.0)
 
-        # 1. Orthopanchromatic Acros renders deep red darker than panchromatic Tri-X
+        # 1. Orthochromatic Ortho 80 < Orthopan Acros < Panchromatic Tri-X on deep red
+        ortho = dr.resolve(Settings(material="bw", bw_stock="ortho80", assist=False, finish=no_fin)).render(ph)
         acros = dr.resolve(Settings(material="bw", bw_stock="acros100", assist=False, finish=no_fin)).render(ph)
         trix = dr.resolve(Settings(material="bw", bw_stock="trix400", assist=False, finish=no_fin)).render(ph)
         y_w = sp.SRGB_TO_XYZ[1]
+        red_ortho = float((ortho[14:22, 10:50] @ y_w).mean())
         red_acros = float((acros[14:22, 10:50] @ y_w).mean())
         red_trix = float((trix[14:22, 10:50] @ y_w).mean())
+        self.assertLess(red_ortho, red_acros - 0.04, f"Ortho 80 red ({red_ortho:.3f}) should be much darker than Acros ({red_acros:.3f})")
         self.assertLess(red_acros, red_trix - 0.015, f"Acros red ({red_acros:.3f}) should be darker than Tri-X ({red_trix:.3f})")
+
+        # 1b. Split-Grade physical behavior: 0/0 hits Y=0.1800; +Soft controls highlights, +Hard drives Zone III shadows deeply
+        sp_scene = _color_patch_scene()
+        sp_scene[36:, 22:44, :] = np.float32(0.065)  # Zone III shadow (-1.5 EV)
+        sp_ph = _make_photo(sp_scene)
+        sp_dr = Darkroom(sp_ph)
+        sp0 = sp_dr.resolve(Settings(material="bw", bw_stock="hp5plus", bw_split_soft=0.0, bw_split_hard=0.0, assist=False, finish=no_fin)).render(sp_ph)
+        sp_soft = sp_dr.resolve(Settings(material="bw", bw_stock="hp5plus", bw_split_soft=0.8, bw_split_hard=0.0, assist=False, finish=no_fin)).render(sp_ph)
+        sp_hard = sp_dr.resolve(Settings(material="bw", bw_stock="hp5plus", bw_split_soft=0.0, bw_split_hard=0.8, assist=False, finish=no_fin)).render(sp_ph)
+        mid_y = float((sp0[38:46, 2:18] @ y_w).mean())
+        self.assertAlmostEqual(mid_y, _MID, places=3, msg=f"Split-grade 0/0 mid-gray drift: {mid_y:.5f}")
+        hi_drop_soft = float((sp0[38:46, 46:] @ y_w).mean() - (sp_soft[38:46, 46:] @ y_w).mean())
+        hi_drop_hard = float((sp0[38:46, 46:] @ y_w).mean() - (sp_hard[38:46, 46:] @ y_w).mean())
+        sh_drop_soft = float((sp0[38:46, 24:42] @ y_w).mean() - (sp_soft[38:46, 24:42] @ y_w).mean())
+        sh_drop_hard = float((sp0[38:46, 24:42] @ y_w).mean() - (sp_hard[38:46, 24:42] @ y_w).mean())
+        self.assertGreater(hi_drop_soft, hi_drop_hard + 0.02, "Soft G0 exposure must control highlights more than Hard G5")
+        self.assertGreater(sh_drop_hard, sh_drop_soft + 0.008, "Hard G5 exposure must deepen Zone III shadows more than Soft G0")
 
         # 2. Wratten #25 Red dramatically darkens blue sky vs bare lens
         trix_w25 = dr.resolve(Settings(material="bw", bw_stock="trix400", bw_filter="W25", assist=False, finish=no_fin)).render(ph)
@@ -150,19 +172,22 @@ class BWSheetFilmTests(unittest.TestCase):
         self.assertLess(lab_sh[2], -1.0, f"Selenium deep shadows should swing cool-plum: b*={lab_sh[2]:.2f}")
         self.assertGreater(lab_hi[2] - lab_sh[2], 5.0, f"Split-tone Δb* too weak: {lab_hi[2] - lab_sh[2]:.2f}")
 
-        # 4. Recipe round-trip preserves exact hash
+        # 4. Recipe round-trip preserves exact hash (including Split-Grade)
         s_full = Settings(
-            material="bw", bw_stock="trix400", bw_filter="W25", bw_grade=3.5, bw_tone="selenium_fb",
+            material="bw", bw_stock="doublex5222", bw_filter="W25", bw_grade=3.5, bw_tone="selenium_fb",
+            bw_split_soft=0.4, bw_split_hard=-0.25,
             assist=False, finish=no_fin,
             enlarger_burn=EnlargerBurn(grad_ev=0.60, grad_y=0.30, grad_feather=0.20),
         )
         r = dr.resolve(s_full)
         d = r.as_dict()
         self.assertEqual(d["settings"]["material"], "bw")
-        self.assertEqual(d["settings"]["bw_stock"], "trix400")
+        self.assertEqual(d["settings"]["bw_stock"], "doublex5222")
         self.assertEqual(d["settings"]["bw_filter"], "W25")
         self.assertEqual(d["settings"]["bw_grade"], 3.5)
         self.assertEqual(d["settings"]["bw_tone"], "selenium_fb")
+        self.assertEqual(d["settings"]["bw_split_soft"], 0.4)
+        self.assertEqual(d["settings"]["bw_split_hard"], -0.25)
         self.assertEqual(Recipe.parse(d).model, r.model)
 
     @unittest.skipUnless(sys.platform == "darwin", "Core C++/Metal parity runs on macOS")
@@ -178,18 +203,29 @@ class BWSheetFilmTests(unittest.TestCase):
 
         try:
             cases = [
-                ("acros100", None, 2.0, None, None, None),
-                ("trix400", "W25", 3.5, "selenium_fb", None, None),
-                ("delta100", "W11", 1.0, "warmtone_fb", "pull_1", EnlargerBurn(grad_ev=0.70, grad_y=0.30, grad_feather=0.20)),
-                ("acros100", "W21", 4.2, "selenium_fb", "push_1", None),
+                ("acros100", None, 2.0, None, None, None, None),
+                ("trix400", "W25", 3.5, "selenium_fb", None, None, None),
+                ("delta100", "W11", 1.0, "warmtone_fb", "pull_1", EnlargerBurn(grad_ev=0.70, grad_y=0.30, grad_feather=0.20), None),
+                ("hp5plus", "W21", 2.0, "selenium_fb", "push_1", None, (0.55, -0.35)),
+                ("doublex5222", "W8", 2.0, "warmtone_fb", None, None, (-0.30, 0.70)),
+                ("ortho80", "W11", 3.0, None, None, None, None),
             ]
             dev_map = {None: 0, "pull_1": -1, "push_1": 1, "push_2": 2}
-            for stock_id, flt, grade, tone, dev_proc, burn_cfg in cases:
+            for stock_id, flt, grade, tone, dev_proc, burn_cfg, split_pair in cases:
                 fcp = str(MATERIALS / f"{stock_id}.fcp").encode()
                 ptr = lib.pad_stock_paper_fidelity(fcp, None, 0, 0, 0)
                 self.assertTrue(ptr, f"Failed to open {stock_id}.fcp")
                 try:
-                    self.assertEqual(lib.pad_stock_set_bw_paper(ptr, float(grade), bw_stocks.BW_TONE_TO_INT[tone]), 1)
+                    if split_pair is not None:
+                        self.assertEqual(
+                            lib.pad_stock_set_bw_paper_split(
+                                ptr, float(grade), bw_stocks.BW_TONE_TO_INT[tone],
+                                1, float(split_pair[0]), float(split_pair[1]),
+                            ),
+                            1,
+                        )
+                    else:
+                        self.assertEqual(lib.pad_stock_set_bw_paper(ptr, float(grade), bw_stocks.BW_TONE_TO_INT[tone]), 1)
                     if dev_proc is not None:
                         self.assertEqual(lib.pad_stock_set_optical_lab(ptr, fcp, 0, 0, dev_map[dev_proc], 0), 1)
                     if burn_cfg is not None:
@@ -198,6 +234,8 @@ class BWSheetFilmTests(unittest.TestCase):
 
                     s = Settings(
                         material="bw", bw_stock=stock_id, bw_filter=flt, bw_grade=grade, bw_tone=tone,
+                        bw_split_soft=(split_pair[0] if split_pair else None),
+                        bw_split_hard=(split_pair[1] if split_pair else None),
                         dev_process=dev_proc, enlarger_burn=burn_cfg,
                         assist=False, finish=Finish(grain=0.0, halation=0.0, diffusion=0.0),
                     )

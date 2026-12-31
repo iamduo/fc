@@ -1883,20 +1883,29 @@ struct ScanStudio: View {
                 Toggle("Linked detail", isOn: $s.outputLinkedDetail).toggleStyle(.checkbox)
             }
             GeometryReader { geo in
-                let width = max(1, (geo.size.width - 12) / 2)
+                let total = NegativeOutputCode.allCases.count
+                let topCount = min(total, 3)
+                let botCount = max(0, total - topCount)
                 let height = max(1, (geo.size.height - 12) / 2)
+                let topW = max(1, (geo.size.width - CGFloat(max(0, topCount - 1)) * 12) / CGFloat(max(1, topCount)))
+                let botW = max(1, (geo.size.width - CGFloat(max(0, botCount - 1)) * 12) / CGFloat(max(1, botCount)))
                 VStack(spacing: 12) {
-                    ForEach(0..<2, id: \.self) { row in
+                    HStack(spacing: 12) {
+                        ForEach(0..<topCount, id: \.self) { idx in
+                            outputCell(idx, size: CGSize(width: topW, height: height))
+                        }
+                    }
+                    if botCount > 0 {
                         HStack(spacing: 12) {
-                            ForEach(0..<2, id: \.self) { column in
-                                outputCell(row * 2 + column, size: CGSize(width: width, height: height))
+                            ForEach(topCount..<total, id: \.self) { idx in
+                                outputCell(idx, size: CGSize(width: botW, height: height))
                             }
                         }
                     }
                 }
             }
             Text(s.outputCompareMode == .same
-                 ? "The same finish is previewed on all four outputs. Select a tile to edit its own finish."
+                 ? "The same finish is previewed on all five outputs. Select a tile to edit its own finish."
                  : "Each output shows its own finish. Select a tile and choose Apply to keep it or Adjusted to edit it.")
                 .foregroundStyle(p.inkSecondary).fixedSize(horizontal: false, vertical: true)
         }

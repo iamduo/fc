@@ -164,7 +164,7 @@ enum class LensFilter(
 }
 
 object FilmOptions {
-    val gates = listOf(16, 24, 36, 56, 69, 90, 120)
+    val gates = listOf(16, 24, 36, 56, 69, 90, 120, 200)
     val intervals = listOf(1.0 / 3.0, 0.5, 1.0)
     val cropPresets = listOf(
         1 to 1, 5 to 4, 4 to 3, 3 to 2, 16 to 9, 2 to 1, 65 to 24
@@ -265,10 +265,103 @@ enum class PrintPaper(val code: String, val label: String, val badge: String) {
     ENDURA("endura", "Endura", "Endura"),
     CRYSTAL_ARCHIVE("crystal_archive", "Crystal Archive", "CA II"),
     KODAK_2383("kodak_2383", "Kodak 2383", "2383"),
-    LAB_SCAN_M("lab_scan_m", "Lab Scan M", "Scan M");
+    LAB_SCAN_M("lab_scan_m", "Lab Scan M", "Scan M"),
+    DRUM_SCAN("drum_scan", "4×5 Drum Scan", "Drum");
 
     companion object {
         fun fromCode(code: String?): PrintPaper? = entries.firstOrNull { it.code == code }
+    }
+}
+
+enum class LensGlassMode(val wire: String, val rawInt: Int, val title: String) {
+    SUBTLE("subtle", 1, "Subtle"),
+    VINTAGE("vintage", 2, "Vintage");
+
+    companion object {
+        fun fromWire(w: String?): LensGlassMode? = entries.firstOrNull { it.wire == w }
+    }
+}
+
+enum class DevProcessMode(val wire: String, val rawInt: Int, val title: String) {
+    PULL_1("pull_1", -1, "N−1"),
+    PUSH_1("push_1", 1, "+1"),
+    PUSH_2("push_2", 2, "+2");
+
+    companion object {
+        fun fromWire(w: String?): DevProcessMode? = entries.firstOrNull { it.wire == w }
+    }
+}
+
+enum class SceneLightPrior(val wire: String, val rawInt: Int, val title: String) {
+    TUNGSTEN("tungsten", 1, "3200K"),
+    FLUORESCENT("fluorescent", 2, "FL11"),
+    WARM_LED("warm_led", 3, "LED"),
+    SODIUM("sodium", 4, "HP1");
+
+    companion object {
+        fun fromWire(w: String?): SceneLightPrior? = entries.firstOrNull { it.wire == w }
+    }
+}
+
+enum class OutputColorSpace(val wire: String, val rawInt: Int, val title: String) {
+    DISPLAY_P3("display_p3", 1, "P3"),
+    EDR_2_5("edr_2_5", 2, "EDR 2.5×"),
+    EDR_4_0("edr_4_0", 3, "EDR 4×");
+
+    val isHDR: Boolean get() = this == EDR_2_5 || this == EDR_4_0
+
+    companion object {
+        fun fromWire(w: String?): OutputColorSpace? = entries.firstOrNull { it.wire == w }
+    }
+}
+
+data class EnlargerBurn(
+    val gradEv: Double = 0.0,
+    val gradY: Double = 0.35,
+    val gradFeather: Double = 0.25,
+    val gradAngle: Double = 0.0,
+    val radEv: Double = 0.0,
+    val radX: Double = 0.5,
+    val radY: Double = 0.5,
+    val radRadius: Double = 0.30,
+    val radFeather: Double = 0.25,
+    val radInvert: Boolean = false,
+) {
+    val isActive: Boolean get() = abs(gradEv) > 1e-6 || abs(radEv) > 1e-6
+
+    fun params10(): FloatArray = floatArrayOf(
+        gradEv.toFloat(), gradY.toFloat(), gradFeather.toFloat(), gradAngle.toFloat(),
+        radEv.toFloat(), radX.toFloat(), radY.toFloat(), radRadius.toFloat(), radFeather.toFloat(),
+        if (radInvert) 1f else 0f,
+    )
+
+    companion object {
+        val OFF = EnlargerBurn()
+        fun valid(b: EnlargerBurn): Boolean =
+            listOf(b.gradEv, b.gradY, b.gradFeather, b.gradAngle, b.radEv, b.radX, b.radY, b.radRadius, b.radFeather).all { it.isFinite() } &&
+                b.gradEv in -2.0..2.0 && b.gradY in 0.0..1.0 && b.gradFeather in 0.05..0.80 && b.gradAngle in -180.0..180.0 &&
+                b.radEv in -2.0..2.0 && b.radX in 0.0..1.0 && b.radY in 0.0..1.0 && b.radRadius in 0.05..1.0 && b.radFeather in 0.05..0.80
+    }
+}
+
+enum class BWContrastFilter(val wire: String, val filterSlot: Int, val title: String, val shortTitle: String) {
+    W8("W8", 8, "#8 Yellow", "#8 Y"),
+    W21("W21", 9, "#21 Orange", "#21 O"),
+    W25("W25", 10, "#25 Red", "#25 R"),
+    W11("W11", 11, "#11 Green", "#11 G");
+
+    companion object {
+        fun fromWire(w: String?): BWContrastFilter? = entries.firstOrNull { it.wire == w }
+    }
+}
+
+enum class BWPaperTone(val wire: String, val rawInt: Int, val title: String, val shortTitle: String) {
+    NEUTRAL_FB("neutral_fb", 0, "Neutral FB", "Neutral"),
+    WARMTONE_FB("warmtone_fb", 1, "Warmtone FB", "Warmtone"),
+    SELENIUM_FB("selenium_fb", 2, "Selenium FB", "Selenium");
+
+    companion object {
+        fun fromWire(w: String?): BWPaperTone? = entries.firstOrNull { it.wire == w }
     }
 }
 
@@ -321,6 +414,8 @@ data class Stock(
 ) {
     val parent: String get() = if (id == "ektachrome100") "reversal" else id
     val paper: Boolean get() = family == "Negative"
+    val isBW: Boolean get() = family == "B&W"
+    val hasPaper: Boolean get() = paper || isBW
     val slide: Boolean get() = family == "Reversal"
     val instant: Boolean get() = family == "Instant"
     val supportsNegativeFidelity: Boolean get() = paper && fidelityModel != null
@@ -331,7 +426,8 @@ data class Stock(
         else UnderReviewCategory.COLOR_NEGATIVE
     val hasOneLightEnlarger: Boolean get() = tungsten || id == "cinestill800t"
     val usesLabTiming: Boolean get() = tungsten || id == "cinestill800t"
-    val controls: List<Control> get() = Control.entries.filter { it != Control.PAPER || paper }
+    val controls: List<Control>
+        get() = if (isBW) listOf(Control.EXPOSURE, Control.PAPER) else Control.entries.filter { it != Control.PAPER || paper }
 
     fun overridePaper(selected: String?, catalog: Catalog): String? {
         if (!paper || selected == null) return null
@@ -408,6 +504,10 @@ data class Catalog(
     val fidelityFastModel: String = "",
     val partialHighlightModel: String = "",
     val bayerChromaCleanModel: String = "",
+    val opticalLabModel: String = "",
+    val displayOutputModel: String = "",
+    val enlargerBurnModel: String = "",
+    val bwModel: String = "",
     val cameraProfiles: Map<String, Double> = emptyMap(),
     val cameraCurves: Map<String, List<Double>> = emptyMap(),
 ) {
@@ -428,6 +528,7 @@ data class Catalog(
             "Reversal" to indexed.filter { it.second.slide && !it.second.underReview },
             "Instant" to indexed.filter { it.second.instant && !it.second.underReview },
             "Original" to indexed.filter { it.second.id == "original" },
+            "B&W Sheet · Lab" to indexed.filter { it.second.isBW },
             "Under Review" to underReviewSubgroups().flatMap { it.second },
             "Baseline" to indexed.filter { it.second.id == "neutral" },
         ).filter { it.second.isNotEmpty() }
@@ -685,6 +786,17 @@ data class Edit(
     val asymmetricDir: Boolean = true,
     val twoPopGrain: Boolean = true,
     val bayerChromaClean: Boolean = true,
+    val chemicalAcutance: Boolean = false,
+    val lensGlass: LensGlassMode? = null,
+    val devProcess: DevProcessMode? = null,
+    val sceneLight: SceneLightPrior? = null,
+    val outputSpace: OutputColorSpace? = null,
+    val enlargerBurn: EnlargerBurn? = null,
+    val bwFilter: BWContrastFilter? = null,
+    val bwGrade: Double? = null,
+    val bwTone: BWPaperTone? = null,
+    val bwSplitSoft: Double? = null,
+    val bwSplitHard: Double? = null,
     val virtual: VirtualStock? = null,
     val frozen: Decision? = null,
     val index: Int = 0,
@@ -695,14 +807,25 @@ data class Edit(
     val slideView: String = "lab_scan",
     val scans: Map<String, ScanFinish> = emptyMap(),
 ) {
-    fun supportsScan(stock: Stock): Boolean = stock.paper || (stock.slide && slideView == "lab_scan")
+    fun supportsScan(stock: Stock): Boolean = stock.paper || stock.isBW || (stock.slide && slideView == "lab_scan")
 
     fun scanOutputId(stock: Stock): String = when {
         stock.paper -> PrintPaper.fromCode(paper)?.code ?: stock.defaultPaper ?: "endura"
+        stock.isBW -> "bw"
         stock.slide -> slideView
         stock.instant -> "instant"
         else -> stock.id
     }
+
+    fun activeEnlargerBurn(stock: Stock): EnlargerBurn? =
+        if (stock.hasPaper && enlargerBurn?.isActive == true) enlargerBurn else null
+
+    fun effectiveBWGrade(): Double = bwGrade ?: 2.0
+    fun isBWSplitGrade(stock: Stock): Boolean = stock.isBW && (bwSplitSoft != null || bwSplitHard != null)
+    fun activeBWFilter(stock: Stock): BWContrastFilter? = if (stock.isBW) bwFilter else null
+    fun activeBWTone(stock: Stock): BWPaperTone? =
+        if (stock.isBW && bwTone != null && bwTone != BWPaperTone.NEUTRAL_FB) bwTone else null
+    fun activeOutputSpace(stock: Stock): OutputColorSpace? = if (stock.id != "neutral") outputSpace else null
 
     fun scanStockKey(stock: Stock): String {
         virtual?.let { return "virtual:${it.fingerprint}" }
@@ -882,6 +1005,32 @@ data class Edit(
         }
         if (stock.slide && slideView == "lightbox") {
             digest = sha256Hex(digest + catalog.slideViewModel + "lightbox")
+        }
+        if (stock.id != "neutral") {
+            val opt = catalog.opticalLabModel
+            if (chemicalAcutance) digest = sha256Hex(digest + opt + "chemical-acutance-v1")
+            lensGlass?.let { digest = sha256Hex(digest + opt + "lens-glass-${it.wire}-v1") }
+            devProcess?.let { digest = sha256Hex(digest + opt + "dev-process-${it.wire}-v1") }
+            sceneLight?.let { digest = sha256Hex(digest + opt + "scene-light-${it.wire}-v1") }
+            outputSpace?.let { digest = sha256Hex(digest + catalog.displayOutputModel + "output-space-${it.wire}-v1") }
+            if (activeEnlargerBurn(stock) != null) {
+                digest = sha256Hex(digest + catalog.enlargerBurnModel + "enlarger-burn-v1")
+            }
+            if (stock.isBW) {
+                val bw = catalog.bwModel
+                bwFilter?.let { digest = sha256Hex(digest + bw + "bw-filter-${it.wire}-v1") }
+                if (isBWSplitGrade(stock)) {
+                    val ss = bwSplitSoft ?: 0.0
+                    val sh = bwSplitHard ?: 0.0
+                    digest = sha256Hex(digest + bw + String.format(Locale.US, "bw-split-%.3f-%.3f-v1", ss, sh))
+                } else {
+                    val bg = bwGrade
+                    if (bg != null && abs(bg - 2.0) > 1e-6) {
+                        digest = sha256Hex(digest + bw + String.format(Locale.US, "bw-grade-%.2f-v1", bg))
+                    }
+                }
+                activeBWTone(stock)?.let { digest = sha256Hex(digest + bw + "bw-tone-${it.wire}-v1") }
+            }
         }
         return digest
     }

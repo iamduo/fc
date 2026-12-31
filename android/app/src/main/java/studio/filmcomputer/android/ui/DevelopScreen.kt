@@ -100,6 +100,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import studio.filmcomputer.android.AppViewModel
 import studio.filmcomputer.android.Route
+import studio.filmcomputer.android.core.BWPaperTone
 import studio.filmcomputer.android.core.Control
 import studio.filmcomputer.android.core.LensFilter
 import studio.filmcomputer.android.core.PrintPaper
@@ -149,7 +150,7 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
     var showNumericDialog by remember { mutableStateOf(false) }
     var selectedStage by remember { mutableStateOf(EditingStage.DEVELOP) }
     var compareOutputs by remember(frameId) { mutableStateOf(false) }
-    val stage = if (stock.paper || stock.slide) selectedStage else EditingStage.DEVELOP
+    val stage = if (stock.paper || stock.slide || stock.isBW) selectedStage else EditingStage.DEVELOP
     val lastAxis = remember(frameId, stock.id) { mutableStateMapOf<EditingStage, Control>() }
     val calibrating = stock.slide && stage == EditingStage.DEVELOP && lastAxis[stage] in calibrationAxes
     val availableControls = stock.axesFor(stage, calibrating)
@@ -589,7 +590,7 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
                     }
                     if (stage == EditingStage.OUTPUT && stock.paper) {
                         OpticalDockButton(
-                            label = "4×",
+                            label = "5×",
                             active = false,
                         ) {
                             compareOutputs = true
@@ -870,6 +871,116 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
                             )
                         }
 
+                        // B&W Multigrade / Physical Split-Grade + D50 Baryta Fiber Tone inline Output block
+                        if (stage == EditingStage.OUTPUT && stock.isBW) {
+                            val splitActive = edit.isBWSplitGrade(stock)
+                            val effGrade = edit.effectiveBWGrade()
+                            val effTone = edit.bwTone ?: BWPaperTone.NEUTRAL_FB
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(palette.surface)
+                                    .border(1.dp, palette.line, RoundedCornerShape(8.dp))
+                                    .padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                OpticalSectionHeader(
+                                    index = "B&W",
+                                    title = "Baryta fiber & multigrade",
+                                    trailing = if (splitActive) {
+                                        String.format(Locale.US, "G0 %+.1f / G5 %+.1f", edit.bwSplitSoft ?: 0.0, edit.bwSplitHard ?: 0.0)
+                                    } else {
+                                        String.format(Locale.US, "GRADE %.1f · %s", effGrade, effTone.shortTitle.uppercase())
+                                    },
+                                    trailingAccent = splitActive || abs(effGrade - 2.0) > 0.05 || effTone != BWPaperTone.NEUTRAL_FB,
+                                )
+                                OpticalSegmentedBar(
+                                    labels = BWPaperTone.entries.map { it.shortTitle },
+                                    selectedIndex = BWPaperTone.entries.indexOf(effTone).coerceAtLeast(0),
+                                    onSelect = { idx ->
+                                        val next = BWPaperTone.entries[idx]
+                                        vm.updateEdit(frame) { it.copy(bwTone = if (next == BWPaperTone.NEUTRAL_FB) null else next) }
+                                    },
+                                )
+                                OpticalSegmentedBar(
+                                    labels = listOf("Multigrade G0–G5", "Split-Grade G0+G5"),
+                                    selectedIndex = if (splitActive) 1 else 0,
+                                    onSelect = { idx ->
+                                        vm.updateEdit(frame) {
+                                            if (idx == 0) it.copy(bwSplitSoft = null, bwSplitHard = null)
+                                            else it.copy(bwSplitSoft = it.bwSplitSoft ?: 0.0, bwSplitHard = it.bwSplitHard ?: 0.0)
+                                        }
+                                    },
+                                )
+                                if (!splitActive) {
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text("CONTRAST GRADE", fontSize = 8.5.sp, fontFamily = FontFamily.Monospace, color = palette.ink2)
+                                        Text(
+                                            String.format(Locale.US, "G%.2f", effGrade),
+                                            fontSize = 10.sp,
+                                            fontFamily = FontFamily.Monospace,
+                                            color = if (abs(effGrade - 2.0) > 0.05) palette.signal else palette.ink,
+                                            modifier = Modifier.clickable { vm.updateEdit(frame) { it.copy(bwGrade = null) } },
+                                        )
+                                    }
+                                    OpticalCaliperSlider(
+                                        value = effGrade.toFloat(),
+                                        minVal = 0f,
+                                        maxVal = 5f,
+                                        defaultVal = 2f,
+                                        focused = true,
+                                        step = 0.25f,
+                                        onChange = { v ->
+                                            val snapped = (v * 4).roundToInt() / 4.0
+                                            vm.updateEdit(frame) { it.copy(bwGrade = if (abs(snapped - 2.0) < 0.01) null else snapped) }
+                                        },
+                                    )
+                                } else {
+                                    val softVal = edit.bwSplitSoft ?: 0.0
+                                    val hardVal = edit.bwSplitHard ?: 0.0
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text("SOFT G0 (HIGHLIGHTS)", fontSize = 8.5.sp, fontFamily = FontFamily.Monospace, color = palette.ink2)
+                                        Text(
+                                            String.format(Locale.US, "%+.2f EV", softVal),
+                                            fontSize = 10.sp,
+                                            fontFamily = FontFamily.Monospace,
+                                            color = if (abs(softVal) > 0.02) palette.signal else palette.ink,
+                                            modifier = Modifier.clickable { vm.updateEdit(frame) { it.copy(bwSplitSoft = 0.0) } },
+                                        )
+                                    }
+                                    OpticalCaliperSlider(
+                                        value = softVal.toFloat(),
+                                        minVal = -2f,
+                                        maxVal = 2f,
+                                        defaultVal = 0f,
+                                        focused = true,
+                                        step = 0.1f,
+                                        onChange = { v -> vm.updateEdit(frame) { it.copy(bwSplitSoft = (v * 10).roundToInt() / 10.0) } },
+                                    )
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text("HARD G5 (SHADOWS)", fontSize = 8.5.sp, fontFamily = FontFamily.Monospace, color = palette.ink2)
+                                        Text(
+                                            String.format(Locale.US, "%+.2f EV", hardVal),
+                                            fontSize = 10.sp,
+                                            fontFamily = FontFamily.Monospace,
+                                            color = if (abs(hardVal) > 0.02) palette.signal else palette.ink,
+                                            modifier = Modifier.clickable { vm.updateEdit(frame) { it.copy(bwSplitHard = 0.0) } },
+                                        )
+                                    }
+                                    OpticalCaliperSlider(
+                                        value = hardVal.toFloat(),
+                                        minVal = -2f,
+                                        maxVal = 2f,
+                                        defaultVal = 0f,
+                                        focused = false,
+                                        step = 0.1f,
+                                        onChange = { v -> vm.updateEdit(frame) { it.copy(bwSplitHard = (v * 10).roundToInt() / 10.0) } },
+                                    )
+                                }
+                            }
+                        }
+
                         // 5-frame Linked-Crop Exposure Strip (toggled by STRIP in dock)
                         if (showExposureStrip) {
                             val tiles = if (axis == vm.activeAxis && vm.stripBitmaps.map { it.first } == stops) {
@@ -1046,15 +1157,15 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
                                     }
                                 }
 
-                                // 16mm / 36mm / 56mm / 90mm film gate quick pills
+                                // 16mm / 36mm / 56mm / 90mm / 200mm film gate quick pills
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
-                                    listOf(16, 36, 56, 90).forEach { mm ->
+                                    listOf(16, 36, 56, 90, 200).forEach { mm ->
                                         val active = abs(edit.finish.gateMm - mm) < 0.5
                                         OpticalPill(
-                                            text = "${mm}mm",
+                                            text = if (mm == 200) "8×10" else "${mm}mm",
                                             active = active,
                                             onClick = {
                                                 vm.updateEdit(frame) { it.copy(finish = it.finish.copy(gateMm = mm.toDouble())) }
@@ -1069,20 +1180,28 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
                         // 81λ Spectral Sensitivity Datasheet Card with live Wratten curve overlay
                         SpectralSensitivityCard(
                             stock = stock,
-                            mountedFilter = edit.lens,
+                            mountedFilter = if (stock.isBW) null else edit.lens,
+                            mountedBWFilter = if (stock.isBW) edit.bwFilter else null,
                         )
 
-                        // Inline physical machined optical filter bay + BAYONET LAB ↗
+                        // Inline physical machined optical filter bay (Color Bayonet vs B&W Wratten Contrast Glass)
                         if (stock.id != "neutral") {
-                            OpticalFilterBayInline(
-                                mounted = edit.lens,
-                                onSelect = { lf -> vm.updateEdit(frame) { it.withLens(lf) } },
-                                onOpenBayonetLab = {
-                                    filterDataFocus = edit.lens ?: LensFilter.WARM
-                                    filterDataShowBayonet = true
-                                    sheet = ActiveSheet.FILTER_DATA
-                                },
-                            )
+                            if (stock.isBW) {
+                                BWWrattenBayInline(
+                                    mounted = edit.bwFilter,
+                                    onSelect = { flt -> vm.updateEdit(frame) { it.copy(bwFilter = flt) } },
+                                )
+                            } else {
+                                OpticalFilterBayInline(
+                                    mounted = edit.lens,
+                                    onSelect = { lf -> vm.updateEdit(frame) { it.withLens(lf) } },
+                                    onOpenBayonetLab = {
+                                        filterDataFocus = edit.lens ?: LensFilter.WARM
+                                        filterDataShowBayonet = true
+                                        sheet = ActiveSheet.FILTER_DATA
+                                    },
+                                )
+                            }
 
                             // Compact Grain / Halation / Diffusion hairline bars -> tap opens Film Settings
                             Row(

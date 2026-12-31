@@ -544,7 +544,10 @@ private func renderControls(stock: Stock, process: Film, edit: Edit, width: Int,
             _ = pad_stock_set_enlarger_burn(pointer, nil)
         }
         if stock.isBW {
-            _ = pad_stock_set_bw_paper(pointer, edit.effectiveBWGrade, edit.bwToneInt)
+            _ = pad_stock_set_bw_paper_split(
+                pointer, edit.effectiveBWGrade, edit.bwToneInt,
+                edit.isBWSplitGrade ? 1 : 0, edit.bwSplitSoft ?? 0.0, edit.bwSplitHard ?? 0.0
+            )
         }
     }
     let finish = edit.finish

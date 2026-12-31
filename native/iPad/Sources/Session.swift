@@ -311,6 +311,8 @@ struct Edit: Codable, Hashable {
     var bwFilter: BWContrastFilter? = nil
     var bwGrade: Double? = nil
     var bwTone: BWPaperTone? = nil
+    var bwSplitSoft: Double? = nil
+    var bwSplitHard: Double? = nil
     var virtual: VirtualStock?
     var frozen: Decision?
     var index = 0
@@ -349,6 +351,7 @@ struct Edit: Codable, Hashable {
     }
     var activeBWFilter: BWContrastFilter? { parentStock.isBW ? bwFilter : nil }
     var effectiveBWGrade: Double { bwGrade ?? 2.0 }
+    var isBWSplitGrade: Bool { parentStock.isBW && (bwSplitSoft != nil || bwSplitHard != nil) }
     var activeBWTone: BWPaperTone? {
         guard parentStock.isBW, let t = bwTone, t != .neutralFB else { return nil }
         return t
@@ -358,7 +361,8 @@ struct Edit: Codable, Hashable {
     var useOpticalLab: Bool {
         useChemicalAcutance || activeLensGlass != nil || activeDevProcess != nil || activeSceneLight != nil
         || activeOutputSpace != nil || activeEnlargerBurn != nil
-        || activeBWFilter != nil || activeBWTone != nil || (parentStock.isBW && abs(effectiveBWGrade - 2.0) > 0.01)
+        || activeBWFilter != nil || activeBWTone != nil || isBWSplitGrade
+        || (parentStock.isBW && abs(effectiveBWGrade - 2.0) > 0.01)
     }
     var useFullFidelity: Bool { useAsymmetricDir && useTwoPopGrain && useHighlightRecovery && useBayerChromaClean }
     var useAnyFidelity: Bool { useAsymmetricDir || useTwoPopGrain || useHighlightRecovery || useBayerChromaClean }
@@ -588,6 +592,7 @@ extension Edit {
         case otherFamilyAssist, stockGrain, stockVariant, highlightRecovery
         case asymmetricDir, twoPopGrain, bayerChromaClean, virtual, frozen
         case chemicalAcutance, lensGlass, devProcess, sceneLight
+        case outputSpace, enlargerBurn, bwFilter, bwGrade, bwTone, bwSplitSoft, bwSplitHard
         case index, individualStock, assisted, manual, pins
         case scan, scans
     }
@@ -622,6 +627,13 @@ extension Edit {
         lensGlass = try c.decodeIfPresent(LensGlassMode.self, forKey: .lensGlass)
         devProcess = try c.decodeIfPresent(DevProcessMode.self, forKey: .devProcess)
         sceneLight = try c.decodeIfPresent(SceneLightPrior.self, forKey: .sceneLight)
+        outputSpace = try c.decodeIfPresent(OutputColorSpace.self, forKey: .outputSpace)
+        enlargerBurn = try c.decodeIfPresent(EnlargerBurn.self, forKey: .enlargerBurn)
+        bwFilter = try c.decodeIfPresent(BWContrastFilter.self, forKey: .bwFilter)
+        bwGrade = try c.decodeIfPresent(Double.self, forKey: .bwGrade)
+        bwTone = try c.decodeIfPresent(BWPaperTone.self, forKey: .bwTone)
+        bwSplitSoft = try c.decodeIfPresent(Double.self, forKey: .bwSplitSoft)
+        bwSplitHard = try c.decodeIfPresent(Double.self, forKey: .bwSplitHard)
         virtual = try c.decodeIfPresent(VirtualStock.self, forKey: .virtual)
         frozen = try c.decodeIfPresent(Decision.self, forKey: .frozen)
         index = try c.decodeIfPresent(Int.self, forKey: .index) ?? 0
@@ -663,6 +675,13 @@ extension Edit {
         try c.encodeIfPresent(lensGlass, forKey: .lensGlass)
         try c.encodeIfPresent(devProcess, forKey: .devProcess)
         try c.encodeIfPresent(sceneLight, forKey: .sceneLight)
+        try c.encodeIfPresent(outputSpace, forKey: .outputSpace)
+        try c.encodeIfPresent(enlargerBurn?.isActive == true ? enlargerBurn : nil, forKey: .enlargerBurn)
+        try c.encodeIfPresent(bwFilter, forKey: .bwFilter)
+        try c.encodeIfPresent(bwGrade, forKey: .bwGrade)
+        try c.encodeIfPresent(bwTone, forKey: .bwTone)
+        try c.encodeIfPresent(bwSplitSoft, forKey: .bwSplitSoft)
+        try c.encodeIfPresent(bwSplitHard, forKey: .bwSplitHard)
         try c.encodeIfPresent(virtual, forKey: .virtual)
         try c.encodeIfPresent(frozen, forKey: .frozen)
         try c.encode(index, forKey: .index)
@@ -692,6 +711,7 @@ extension Edit {
     private var dragRecordedUndo = false
     private var dragRecordedHistory = false
     var axis: Control = .exposure
+    var showBurnGuides = false
     // These are presentation choices only. Visiting a stage never changes the
     // selected output, meters the frame again, or creates a history entry.
     private(set) var editingStage: EditingStage = .develop

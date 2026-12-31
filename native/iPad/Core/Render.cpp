@@ -122,7 +122,15 @@ extern "C" int pad_stock_set_enlarger_burn(void *stock, const float *params10) {
 extern "C" int pad_stock_set_bw_paper(void *stock, double paperGrade, int bwTone) {
     try {
         if (!stock) return 0;
-        return static_cast<pad::Material *>(stock)->setBWPaper(paperGrade, bwTone) ? 1 : 0;
+        return static_cast<pad::Material *>(stock)->setBWPaper(paperGrade, bwTone, 0, 0.0, 0.0) ? 1 : 0;
+    } catch (...) { return 0; }
+}
+extern "C" int pad_stock_set_bw_paper_split(void *stock, double paperGrade, int bwTone,
+                                            int splitActive, double splitSoft, double splitHard) {
+    try {
+        if (!stock) return 0;
+        return static_cast<pad::Material *>(stock)->setBWPaper(
+            paperGrade, bwTone, splitActive, splitSoft, splitHard) ? 1 : 0;
     } catch (...) { return 0; }
 }
 extern "C" void pad_close(void *p) { delete static_cast<pad::Material*>(p); }

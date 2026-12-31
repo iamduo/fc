@@ -24,11 +24,14 @@ WL = sp.WAVELENGTH  # 380..780 nm, 5 nm step (81 bands)
 _LOG2 = math.log10(2.0)
 _MID = material._MID
 
-BW_CODES = ('acros100', 'trix400', 'delta100')
+BW_CODES = ('acros100', 'trix400', 'delta100', 'hp5plus', 'doublex5222', 'ortho80')
 BW_NAMES = {
     'acros100': 'Acros 100 II',
     'trix400': 'Tri-X 400',
     'delta100': 'Delta 100',
+    'hp5plus': 'HP5 Plus 400',
+    'doublex5222': 'Double-X 5222',
+    'ortho80': 'Ortho Plus 80',
 }
 WRATTEN_CODES = ('W8', 'W21', 'W25', 'W11')
 WRATTEN_SLOT = {'W8': 8, 'W21': 9, 'W25': 10, 'W11': 11}
@@ -69,6 +72,32 @@ _DELTA_LOG_SENS = {
     780.0: -6.00,
 }
 
+# Ilford HP5 Plus 400 (Ilford Technical Info: classic panchromatic, smooth green response, 655 nm red cutoff)
+_HP5_LOG_SENS = {
+    375.0: 2.44, 395.0: 2.56, 415.0: 2.61, 435.0: 2.59, 455.0: 2.52,
+    475.0: 2.42, 495.0: 2.33, 515.0: 2.34, 535.0: 2.41, 555.0: 2.46,
+    575.0: 2.47, 595.0: 2.45, 615.0: 2.42, 630.0: 2.36, 642.0: 2.08,
+    652.0: 1.48, 660.0: 0.72, 668.0: -0.15, 680.0: -1.90, 700.0: -4.20,
+    780.0: -6.00,
+}
+
+# Kodak Eastman Double-X 5222 (Kodak Pub. H-1-5222t: strong blue/violet & cinema red peak ~625 nm)
+_DOUBLEX_LOG_SENS = {
+    375.0: 2.62, 395.0: 2.74, 415.0: 2.78, 435.0: 2.72, 455.0: 2.58,
+    475.0: 2.40, 495.0: 2.24, 515.0: 2.25, 535.0: 2.36, 555.0: 2.43,
+    575.0: 2.45, 595.0: 2.44, 615.0: 2.48, 628.0: 2.46, 640.0: 2.15,
+    650.0: 1.38, 660.0: 0.45, 670.0: -0.65, 685.0: -2.60, 710.0: -4.60,
+    780.0: -6.00,
+}
+
+# Ilford Ortho Plus 80 (Ilford Technical Info: true orthochromatic blue-green emulsion, sharp 570-585 nm red cutoff)
+_ORTHO80_LOG_SENS = {
+    375.0: 2.50, 395.0: 2.60, 415.0: 2.64, 435.0: 2.63, 455.0: 2.58,
+    475.0: 2.50, 495.0: 2.45, 515.0: 2.48, 535.0: 2.52, 550.0: 2.48,
+    562.0: 2.26, 572.0: 1.68, 582.0: 0.78, 592.0: -0.25, 605.0: -1.45,
+    620.0: -2.65, 640.0: -3.80, 680.0: -5.20, 780.0: -6.00,
+}
+
 _ACROS_HD = {
     -2.10: 0.130, -1.80: 0.136, -1.50: 0.155, -1.20: 0.205, -0.90: 0.295,
     -0.60: 0.425, -0.30: 0.585,  0.00: 0.755,  0.30: 0.925,  0.60: 1.090,
@@ -88,6 +117,30 @@ _DELTA_HD = {
     -0.60: 0.455, -0.30: 0.618,  0.00: 0.785,  0.30: 0.952,  0.60: 1.118,
      0.90: 1.280,  1.20: 1.434,  1.50: 1.572,  1.80: 1.692,  2.10: 1.790,
      2.40: 1.865,
+}
+
+# Ilford HP5 Plus 400 (ID-11 1:1): long forgiving shoulder, open shadows, gentle midtone slope (~0.58)
+_HP5_HD = {
+    -2.10: 0.235, -1.80: 0.244, -1.50: 0.268, -1.20: 0.324, -0.90: 0.422,
+    -0.60: 0.556, -0.30: 0.718,  0.00: 0.890,  0.30: 1.062,  0.60: 1.226,
+     0.90: 1.378,  1.20: 1.514,  1.50: 1.630,  1.80: 1.724,  2.10: 1.798,
+     2.40: 1.852,
+}
+
+# Kodak Double-X 5222 (D-96 cinema): deep punchy midtone S-curve (~0.68), strong highlight snap
+_DOUBLEX_HD = {
+    -2.10: 0.205, -1.80: 0.214, -1.50: 0.238, -1.20: 0.296, -0.90: 0.408,
+    -0.60: 0.568, -0.30: 0.762,  0.00: 0.968,  0.30: 1.174,  0.60: 1.368,
+     0.90: 1.542,  1.20: 1.692,  1.50: 1.816,  1.80: 1.912,  2.10: 1.984,
+     2.40: 2.036,
+}
+
+# Ilford Ortho Plus 80 (ID-11): crisp sheet-film curve, low base fog, tight highlight separation
+_ORTHO80_HD = {
+    -2.10: 0.115, -1.80: 0.123, -1.50: 0.150, -1.20: 0.215, -0.90: 0.326,
+    -0.60: 0.478, -0.30: 0.654,  0.00: 0.838,  0.30: 1.022,  0.60: 1.200,
+     0.90: 1.368,  1.20: 1.522,  1.50: 1.656,  1.80: 1.768,  2.10: 1.856,
+     2.40: 1.922,
 }
 
 # Physical Kodak Wratten B&W optical contrast filters (Kodak Pub. B-3)
@@ -198,6 +251,23 @@ def normalize_grade(grade: float | None) -> float | None:
     return None if abs(g - DEFAULT_GRADE) < 1e-6 else g
 
 
+def normalize_split_ev(ev: float | None) -> float | None:
+    if ev is None:
+        return None
+    v = float(ev)
+    if not math.isfinite(v) or not (-2.0 <= v <= 2.0):
+        raise ValueError('B&W split-grade exposure must be between -2.0 and +2.0 EV')
+    return round(v, 3)
+
+
+def normalize_split_pair(split_soft: float | None, split_hard: float | None) -> tuple[float | None, float | None]:
+    if split_soft is None and split_hard is None:
+        return (None, None)
+    s = 0.0 if split_soft is None else normalize_split_ev(split_soft)
+    h = 0.0 if split_hard is None else normalize_split_ev(split_hard)
+    return (s, h)
+
+
 @lru_cache(maxsize=1)
 def implementation() -> str:
     return hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
@@ -211,15 +281,19 @@ def fingerprint(stock: str, *, accelerated: bool = False) -> str:
 
 
 def model(base: str, *, bw_filter: str | None = None, bw_grade: float | None = None,
-          bw_tone: str | None = None) -> str:
+          bw_tone: str | None = None, bw_split_soft: float | None = None,
+          bw_split_hard: float | None = None) -> str:
     flt = normalize_filter(bw_filter)
     grd = normalize_grade(bw_grade)
     ton = normalize_tone(bw_tone)
+    s_soft, s_hard = normalize_split_pair(bw_split_soft, bw_split_hard)
     out = base
     tag = implementation()
     if flt is not None:
         out = hashlib.sha256((out + tag + f'bw-filter-{flt}-v1').encode()).hexdigest()
-    if grd is not None:
+    if s_soft is not None or s_hard is not None:
+        out = hashlib.sha256((out + tag + f'bw-split-{s_soft:.3f}-{s_hard:.3f}-v1').encode()).hexdigest()
+    elif grd is not None:
         out = hashlib.sha256((out + tag + f'bw-grade-{grd:.2f}-v1').encode()).hexdigest()
     if ton is not None:
         out = hashlib.sha256((out + tag + f'bw-tone-{ton}-v1').encode()).hexdigest()
@@ -230,9 +304,16 @@ def wratten_transmission(code: str) -> np.ndarray:
     return _WRATTEN_T[code].copy()
 
 
-@lru_cache(maxsize=4)
+@lru_cache(maxsize=8)
 def emulsion_sensitivity(code: str) -> np.ndarray:
-    pts = {'acros100': _ACROS_LOG_SENS, 'trix400': _TRIX_LOG_SENS, 'delta100': _DELTA_LOG_SENS}[code]
+    pts = {
+        'acros100': _ACROS_LOG_SENS,
+        'trix400': _TRIX_LOG_SENS,
+        'delta100': _DELTA_LOG_SENS,
+        'hp5plus': _HP5_LOG_SENS,
+        'doublex5222': _DOUBLEX_LOG_SENS,
+        'ortho80': _ORTHO80_LOG_SENS,
+    }[code]
     xs = np.array(sorted(pts), dtype=float)
     ys = np.array([pts[k] for k in xs], dtype=float)
     log_s = PchipInterpolator(xs, ys)(WL)
@@ -324,6 +405,23 @@ def baryta_reflectance_srgb(d_silver: np.ndarray | float, tone: str | None = Non
     return rgb[0] if scalar else rgb.reshape(d.shape + (3,))
 
 
+def split_grade_silver(x: np.ndarray | float, split_soft: float = 0.0, split_hard: float = 0.0) -> np.ndarray | float:
+    """Physical dual-exposure VC paper (Grade 0 soft + Grade 5 hard) sharing finite silver D-max.
+
+    Highlights (low logH) are governed by Grade 0; shadows & midtone bite (high logH) are driven
+    by Grade 5, combined via saturating Beer-Lambert silver pool: Dmax * (1 - (1 - f0)(1 - f5)).
+    Matches native/iPad/Core/Material.hpp::bwPaperSilver exactly.
+    """
+    scalar = np.ndim(x) == 0
+    xv = np.asarray(x, dtype=float)
+    g0_vals = paper_grade_values(0.0)
+    g5_vals = paper_grade_values(5.0)
+    f0 = np.interp(xv + _LOG2 * float(split_soft), PAPER_GRID_X, g0_vals) / PAPER_DMAX
+    f5 = np.interp(xv + _LOG2 * float(split_hard), PAPER_GRID_X, g5_vals) / PAPER_DMAX
+    d = np.clip(PAPER_DMAX * (1.0 - (1.0 - f0) * (1.0 - f5)), 0.0, PAPER_DMAX)
+    return float(d) if scalar else d
+
+
 @lru_cache(maxsize=64)
 def paper_enlarger_offset(grade: float, tone: str | None) -> float:
     """Solve enlarger paper logE offset so exact mid-gray negative density -> Y = 0.1800."""
@@ -338,13 +436,27 @@ def paper_enlarger_offset(grade: float, tone: str | None) -> float:
     return float(brentq(lambda h: print_y(h) - _MID, PAPER_GRID_LO, PAPER_GRID_HI, xtol=1e-12))
 
 
+@lru_cache(maxsize=16)
+def paper_split_enlarger_offset(tone: str | None) -> float:
+    """Solve neutral split-grade (soft=0, hard=0) logE offset so Zone V hits exact Y = 0.1800."""
+    def print_y(h_off: float) -> float:
+        ds = float(split_grade_silver(h_off, 0.0, 0.0))
+        rgb = baryta_reflectance_srgb(ds, tone)
+        return float(rgb @ sp.SRGB_TO_XYZ[1])
+
+    return float(brentq(lambda h: print_y(h) - _MID, PAPER_GRID_LO, PAPER_GRID_HI, xtol=1e-12))
+
+
 def optic(code: str) -> optics.Optics:
     """Physical B&W sheet film optics: pure achromatic silver grain (correlation=1.0)."""
     specs = {
         # scatter, tail, fraction, inhib, ret_frac, ret_um, inhib_um, grain_um, rms_conc, corr
-        'acros100': (2.2, 7.5, 0.12, 0.08, 0.02, 55.0, 26.0, 3.8, 0.024, 1.0),
-        'trix400':  (3.6, 12.0, 0.18, 0.12, 0.04, 65.0, 32.0, 6.8, 0.058, 1.0),
-        'delta100': (2.5, 8.2, 0.13, 0.09, 0.025, 58.0, 28.0, 4.4, 0.031, 1.0),
+        'acros100':    (2.2,  7.5, 0.12, 0.08, 0.020, 55.0, 26.0, 3.8, 0.024, 1.0),
+        'trix400':     (3.6, 12.0, 0.18, 0.12, 0.040, 65.0, 32.0, 6.8, 0.058, 1.0),
+        'delta100':    (2.5,  8.2, 0.13, 0.09, 0.025, 58.0, 28.0, 4.4, 0.031, 1.0),
+        'hp5plus':     (3.4, 11.4, 0.17, 0.11, 0.036, 62.0, 30.0, 6.4, 0.054, 1.0),
+        'doublex5222': (3.2, 11.8, 0.19, 0.12, 0.068, 72.0, 30.0, 6.0, 0.050, 1.0),
+        'ortho80':     (2.1,  7.2, 0.11, 0.08, 0.018, 52.0, 25.0, 3.9, 0.026, 1.0),
     }
     sc, tl, fr, inh, rf, ru, iu, gu, rms, corr = specs[code]
     return optics.Optics(
@@ -364,7 +476,14 @@ def optic(code: str) -> optics.Optics:
 def film_layer(code: str) -> material.Layer:
     s1 = emulsion_sensitivity(code)
     sens = np.repeat(s1[:, None], 3, axis=1)
-    pts = {'acros100': _ACROS_HD, 'trix400': _TRIX_HD, 'delta100': _DELTA_HD}[code]
+    pts = {
+        'acros100': _ACROS_HD,
+        'trix400': _TRIX_HD,
+        'delta100': _DELTA_HD,
+        'hp5plus': _HP5_HD,
+        'doublex5222': _DOUBLEX_HD,
+        'ortho80': _ORTHO80_HD,
+    }[code]
     hx = np.array(sorted(pts), dtype=float)
     hy = np.array([pts[k] for k in hx], dtype=float)
     curve = PchipInterpolator(hx, hy)
@@ -374,27 +493,38 @@ def film_layer(code: str) -> material.Layer:
     return material.Layer(sens, dye, base, (curve, curve, curve), float(hx[0]), float(hx[-1]))
 
 
-def paper_layer(grade: float = DEFAULT_GRADE) -> material.Layer:
-    vals = paper_grade_values(grade)
-    curve = PchipInterpolator(PAPER_GRID_X, vals)
+def paper_layer(grade: float = DEFAULT_GRADE, split_soft: float | None = None,
+                split_hard: float | None = None) -> material.Layer:
+    if split_soft is not None or split_hard is not None:
+        xs = np.linspace(-3.0, 4.0, 281)
+        vals = split_grade_silver(xs, 0.0 if split_soft is None else split_soft,
+                                  0.0 if split_hard is None else split_hard)
+        curve = PchipInterpolator(xs, vals)
+        lo, hi = -3.0, 4.0
+    else:
+        vals = paper_grade_values(grade)
+        curve = PchipInterpolator(PAPER_GRID_X, vals)
+        lo, hi = PAPER_GRID_LO, PAPER_GRID_HI
     sens = np.full((len(WL), 3), 1.0 / len(WL), dtype=float)
     dye = np.full((3, len(WL)), 1.0 / 3.0, dtype=float)
     base = np.zeros(len(WL), dtype=float)
-    return material.Layer(sens, dye, base, (curve, curve, curve), PAPER_GRID_LO, PAPER_GRID_HI)
+    return material.Layer(sens, dye, base, (curve, curve, curve), lo, hi)
 
 
-@lru_cache(maxsize=64)
-def process(code: str, grade: float = DEFAULT_GRADE, tone: str | None = None) -> material.Process:
+@lru_cache(maxsize=128)
+def process(code: str, grade: float = DEFAULT_GRADE, tone: str | None = None,
+            split_soft: float | None = None, split_hard: float | None = None) -> material.Process:
     """Build a standard material.Process representing 81-band B&W sheet film + fiber paper.
 
     The enlarger lamp is normalized so that at neutral Zone V negative density D_mid,
-    log10(T_neg @ lamp) == paper_enlarger_offset(grade, tone), yielding exact Y = 0.1800
-    (L* = 49.50) across every grade (0..5) and every fiber paper tone.
+    log10(T_neg @ lamp) == paper_enlarger_offset(grade, tone) (or split-grade 0/0 neutral
+    anchor), yielding exact Y = 0.1800 (L* = 49.50).
     """
+    s_soft, s_hard = normalize_split_pair(split_soft, split_hard)
     film = film_layer(code)
-    paper = paper_layer(grade)
+    paper = paper_layer(grade, split_soft=s_soft, split_hard=s_hard)
     d_mid = float(film.develop(np.zeros((1, 3)))[0, 0])
-    h_off = paper_enlarger_offset(grade, tone)
+    h_off = paper_split_enlarger_offset(tone) if (s_soft is not None or s_hard is not None) else paper_enlarger_offset(grade, tone)
     # With neutral silver film.dye = 1/3 per channel, transmit(d, dye, lamp) = 10^(-d_avg) * sum(lamp).
     # Choose uniform lamp summing to 10^(d_mid + h_off) so log10(transmit) = -(d_avg - d_mid) + h_off!
     lamp_scale = 10.0 ** (d_mid + h_off)

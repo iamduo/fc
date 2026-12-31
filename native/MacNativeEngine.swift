@@ -836,6 +836,8 @@ private struct MacSettings: Equatable {
     var bw_filter: BWContrastFilter? = nil
     var bw_grade: Double? = nil
     var bw_tone: BWPaperTone? = nil
+    var bw_split_soft: Double? = nil
+    var bw_split_hard: Double? = nil
     var filter_81c: Bool = false
     var virtual: VirtualStock? = nil
     var stock_grain: Bool = false
@@ -870,6 +872,7 @@ private struct MacSettings: Equatable {
     var outputSpaceInt: Int32 { material != "neutral" ? (output_space?.rawInt ?? 0) : 0 }
     var effectiveBWGrade: Double { bw_grade ?? 2.0 }
     var bwToneInt: Int32 { material == "bw" ? (bw_tone?.rawInt ?? 0) : 0 }
+    var isBWSplitGrade: Bool { material == "bw" && (bw_split_soft != nil || bw_split_hard != nil) }
     var activeEnlargerBurn: EnlargerBurn? {
         guard (material == "negative" || material == "bw"), let b = enlarger_burn, b.isActive else { return nil }
         return b
@@ -1014,7 +1017,11 @@ private struct MacSettings: Equatable {
         if material == "bw" {
             let bwTag = cat.bwModel ?? ""
             if let bf = bw_filter { digest = sha256Hex(digest + bwTag + "bw-filter-\(bf.rawValue)-v1") }
-            if let bg = bw_grade, abs(bg - 2.0) > 1e-6 {
+            if isBWSplitGrade {
+                let sSoft = bw_split_soft ?? 0.0
+                let sHard = bw_split_hard ?? 0.0
+                digest = sha256Hex(digest + bwTag + String(format: "bw-split-%.3f-%.3f-v1", sSoft, sHard))
+            } else if let bg = bw_grade, abs(bg - 2.0) > 1e-6 {
                 digest = sha256Hex(digest + bwTag + String(format: "bw-grade-%.2f-v1", bg))
             }
             if let bt = bw_tone, bt != .neutralFB {
@@ -1086,6 +1093,10 @@ private struct MacSettings: Equatable {
                 if let bf = bw_filter { out["bw_filter"] = bf.rawValue }
                 if let bg = bw_grade, abs(bg - 2.0) > 1e-6 { out["bw_grade"] = (bg * 100).rounded() / 100 }
                 if let bt = bw_tone, bt != .neutralFB { out["bw_tone"] = bt.rawValue }
+                if isBWSplitGrade {
+                    out["bw_split_soft"] = ((bw_split_soft ?? 0.0) * 1000).rounded() / 1000
+                    out["bw_split_hard"] = ((bw_split_hard ?? 0.0) * 1000).rounded() / 1000
+                }
             }
         }
         if lightbox { out["slide_view"] = "lightbox" }
@@ -1240,6 +1251,17 @@ private struct MacSettings: Equatable {
             if let bts = merged["bw_tone"] as? String, !bts.isEmpty, bts != "neutral_fb" {
                 guard let bt = BWPaperTone(rawValue: bts) else { throw Problem("Unknown B&W fiber paper tone.") }
                 s.bw_tone = bt
+            }
+            let rawSoft = jsonNumber(merged["bw_split_soft"])
+            let rawHard = jsonNumber(merged["bw_split_hard"])
+            if rawSoft != nil || rawHard != nil {
+                let sv = rawSoft ?? 0.0
+                let hv = rawHard ?? 0.0
+                guard (-2.0...2.0).contains(sv), (-2.0...2.0).contains(hv) else {
+                    throw Problem("B&W split-grade exposure must be between -2.0 and +2.0 EV.")
+                }
+                s.bw_split_soft = (sv * 1000).rounded() / 1000
+                s.bw_split_hard = (hv * 1000).rounded() / 1000
             }
         }
         s.manual = try MacControls.parse(merged["manual"])
@@ -1961,7 +1983,10 @@ final class NativeMacEngine: @unchecked Sendable {
                 _ = pad_stock_set_enlarger_burn(ptr, nil)
             }
             if stock.isBW {
-                _ = pad_stock_set_bw_paper(ptr, cfg.effectiveBWGrade, cfg.bwToneInt)
+                _ = pad_stock_set_bw_paper_split(
+                    ptr, cfg.effectiveBWGrade, cfg.bwToneInt,
+                    cfg.isBWSplitGrade ? 1 : 0, cfg.bw_split_soft ?? 0.0, cfg.bw_split_hard ?? 0.0
+                )
             }
         }
         let fin = cfg.finish

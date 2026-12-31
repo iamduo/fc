@@ -299,7 +299,16 @@ struct FilmControl: View {
                 .foregroundStyle(isFilmDefault ? p.inkTertiary : p.signal)
                 .disabled(isFilmDefault)
             }
-            if m.edit.material != "neutral" {
+            if m.edit.material == "bw" {
+                BWWrattenBayInline(
+                    mounted: Binding(get: { m.edit.bw_filter }, set: {
+                        m.edit.bw_filter = $0
+                        m.changed()
+                    }),
+                    stockID: m.edit.stockID
+                )
+                OpticalHairline()
+            } else if m.edit.material != "neutral" {
                 SpectralFilters(
                     mounted: Binding(get: { m.edit.lens }, set: {
                         m.edit.lens = $0
@@ -680,7 +689,16 @@ struct FilmControlPopover: View {
                 .foregroundStyle(isFilmDefault ? p.inkTertiary : p.signal)
                 .disabled(isFilmDefault)
             }
-            if m.edit.material != "neutral" {
+            if m.edit.material == "bw" {
+                BWWrattenBayInline(
+                    mounted: Binding(get: { m.edit.bw_filter }, set: {
+                        m.edit.bw_filter = $0
+                        m.changed()
+                    }),
+                    stockID: m.edit.stockID
+                )
+                OpticalHairline()
+            } else if m.edit.material != "neutral" {
                 SpectralFilters(
                     mounted: Binding(get: { m.edit.lens }, set: {
                         m.edit.lens = $0
@@ -1396,7 +1414,7 @@ private struct OpticalLabControlsView: View {
         m.edit.chemical_acutance == true || m.edit.lens_glass != nil ||
         m.edit.dev_process != nil || m.edit.scene_light != nil ||
         m.edit.output_space != nil || m.edit.enlarger_burn?.isActive == true ||
-        m.edit.bw_filter != nil || m.edit.bw_tone != nil ||
+        m.edit.bw_filter != nil || m.edit.bw_tone != nil || m.edit.isBWSplitGrade ||
         (m.edit.bw_grade != nil && abs((m.edit.bw_grade ?? 2.0) - 2.0) > 0.01)
     }
 
@@ -1404,9 +1422,12 @@ private struct OpticalLabControlsView: View {
         Binding(
             get: { (m.edit.enlarger_burn ?? .off)[keyPath: path] },
             set: { next in
+                let wasActive = m.edit.enlarger_burn?.isActive == true
                 var b = m.edit.enlarger_burn ?? .off
                 b[keyPath: path] = next
                 m.edit.enlarger_burn = b.isActive ? b : nil
+                if !wasActive && b.isActive { m.showBurnGuides = true }
+                if !b.isActive { m.showBurnGuides = false }
                 m.changed(slow: true)
             }
         )
@@ -1523,8 +1544,25 @@ private struct OpticalLabControlsView: View {
 
             if m.edit.material == "bw" {
                 OpticalHairline()
-                OpticalSectionHeader(title: "B&W SHEET · WRATTEN & FIBER",
-                                     detail: String(format: "G%.1f", m.edit.effectiveBWGrade))
+                HStack {
+                    OpticalSectionHeader(
+                        title: "B&W SHEET · WRATTEN & FIBER",
+                        detail: m.edit.isBWSplitGrade ? "SPLIT G0+G5" : String(format: "G%.1f", m.edit.effectiveBWGrade)
+                    )
+                    Button(m.edit.isBWSplitGrade ? "Single grade" : "Split-grade") {
+                        if m.edit.isBWSplitGrade {
+                            m.edit.bw_split_soft = nil
+                            m.edit.bw_split_hard = nil
+                        } else {
+                            m.edit.bw_split_soft = 0.0
+                            m.edit.bw_split_hard = 0.0
+                        }
+                        m.changed()
+                    }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(m.edit.isBWSplitGrade ? p.signal : p.inkSecondary)
+                }
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
                         Text("Wratten filter").font(.system(size: 12)).foregroundStyle(p.ink)
@@ -1547,19 +1585,48 @@ private struct OpticalLabControlsView: View {
                     }.labelsHidden().pickerStyle(.segmented).frame(height: 24)
                         .help("Physical 81-band Kodak Wratten contrast filters with exact D55 neutral filter-factor compensation.")
                 }
-                MeterSlider(
-                    label: String(format: "Paper grade (G%.1f)", m.edit.effectiveBWGrade),
-                    value: Binding<Double>(
-                        get: { m.edit.effectiveBWGrade },
-                        set: { next in
-                            let r = (next * 10).rounded() / 10
-                            m.edit.bw_grade = abs(r - 2.0) < 0.01 ? nil : r
-                            m.changed(slow: true)
-                        }
-                    ),
-                    range: 0...5,
-                    editing: m.groupDrag
-                )
+                if m.edit.isBWSplitGrade {
+                    MeterSlider(
+                        label: String(format: "Soft G0 (%+.2f EV)", m.edit.bw_split_soft ?? 0.0),
+                        value: Binding<Double>(
+                            get: { m.edit.bw_split_soft ?? 0.0 },
+                            set: { next in
+                                m.edit.bw_split_soft = (next * 20).rounded() / 20
+                                if m.edit.bw_split_hard == nil { m.edit.bw_split_hard = 0.0 }
+                                m.changed(slow: true)
+                            }
+                        ),
+                        range: -2...2,
+                        editing: m.groupDrag
+                    )
+                    MeterSlider(
+                        label: String(format: "Hard G5 (%+.2f EV)", m.edit.bw_split_hard ?? 0.0),
+                        value: Binding<Double>(
+                            get: { m.edit.bw_split_hard ?? 0.0 },
+                            set: { next in
+                                m.edit.bw_split_hard = (next * 20).rounded() / 20
+                                if m.edit.bw_split_soft == nil { m.edit.bw_split_soft = 0.0 }
+                                m.changed(slow: true)
+                            }
+                        ),
+                        range: -2...2,
+                        editing: m.groupDrag
+                    )
+                } else {
+                    MeterSlider(
+                        label: String(format: "Paper grade (G%.1f)", m.edit.effectiveBWGrade),
+                        value: Binding<Double>(
+                            get: { m.edit.effectiveBWGrade },
+                            set: { next in
+                                let r = (next * 10).rounded() / 10
+                                m.edit.bw_grade = abs(r - 2.0) < 0.01 ? nil : r
+                                m.changed(slow: true)
+                            }
+                        ),
+                        range: 0...5,
+                        editing: m.groupDrag
+                    )
+                }
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
                         Text("Baryta fiber tone").font(.system(size: 12)).foregroundStyle(p.ink)
@@ -1586,12 +1653,19 @@ private struct OpticalLabControlsView: View {
 
             if m.edit.material == "negative" || m.edit.material == "bw" {
                 OpticalHairline()
-                HStack {
+                HStack(spacing: 10) {
                     OpticalSectionHeader(title: "ENLARGER DODGE & BURN",
                                          detail: m.edit.enlarger_burn?.isActive == true ? "ACTIVE" : "OPTIONAL")
                     if m.edit.enlarger_burn?.isActive == true {
+                        Button(m.showBurnGuides ? "Hide guides" : "Guides") {
+                            m.showBurnGuides.toggle()
+                        }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(m.showBurnGuides ? p.signal : p.inkSecondary)
                         Button("Reset") {
                             m.edit.enlarger_burn = nil
+                            m.showBurnGuides = false
                             m.changed()
                         }
                         .buttonStyle(.plain)
