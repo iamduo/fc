@@ -130,6 +130,22 @@ object NativeEngine {
         scan: FloatArray? = null,
     ): Boolean
 
+    external fun nativeCpuPreviewCreate(rasterHandle: Long): Long
+    external fun nativeCpuPreviewClose(previewHandle: Long)
+    external fun nativeCpuPreviewRenderToBitmap(
+        previewHandle: Long,
+        stockPtr: Long,
+        controls: DoubleArray,
+        seed: Int,
+        filter: Int,
+        cropX: Int,
+        cropY: Int,
+        cropW: Int,
+        cropH: Int,
+        outBitmap: Bitmap,
+        scan: FloatArray? = null,
+    ): Boolean
+
     external fun nativeExport16Bit(
         outPath: String,
         isTiff: Boolean,

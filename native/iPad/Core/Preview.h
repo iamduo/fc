@@ -24,6 +24,7 @@ struct OpticalPass {
     int radius, box, horizontal, blend;
     float weights[25][3], amount[3];
     int channel;
+    int chunkLen;
 };
 
 struct GrainPass {

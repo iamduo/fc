@@ -1089,8 +1089,10 @@ struct ScanDeck: View {
                     }
                 }
                 .task(id: clippingTaskKey, priority: .utility) {
+                    // When Scopes are active, scanScopes already computes clipping stats on the same buffer.
+                    guard !scopesTaskKey.enabled else { return }
                     if isAdjusting {
-                        try? await Task.sleep(for: .milliseconds(35))
+                        try? await Task.sleep(for: .milliseconds(45))
                         if Task.isCancelled { return }
                     }
                     let targetEdit = clippingTaskKey.edit
@@ -1102,7 +1104,7 @@ struct ScanDeck: View {
                 .task(id: scopesTaskKey, priority: .utility) {
                     guard scopesTaskKey.enabled else { return }
                     if scopesTaskKey.adjusting {
-                        try? await Task.sleep(for: .milliseconds(40))
+                        try? await Task.sleep(for: .milliseconds(45))
                         if Task.isCancelled { return }
                     }
                     let targetEdit = scopesTaskKey.edit
@@ -1115,6 +1117,7 @@ struct ScanDeck: View {
                         settled: !scopesTaskKey.adjusting
                     ), !Task.isCancelled {
                         scopesData = data
+                        clippingStats = data.clipping
                     }
                 }
         )

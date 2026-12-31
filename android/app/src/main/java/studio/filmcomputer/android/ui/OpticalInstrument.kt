@@ -49,6 +49,7 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -240,9 +241,65 @@ fun OpticalReticle(
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalOpticalPalette.current
+    val density = LocalDensity.current
     val textMeasurer = rememberTextMeasurer()
     val haptic = LocalHapticFeedback.current
     val latestMode by rememberUpdatedState(mode)
+
+    // Pre-measure static reticle captions & compass letters so continuous drags
+    // never rerun HarfBuzz/StaticLayout text shaping on every frame.
+    val sidePx = with(density) { size.toPx() }
+    val captionFontSp = with(density) { max(sidePx * 0.056f, 6.5.sp.toPx()).toSp() }
+    val horizonFontSp = with(density) { max(sidePx * 0.052f, 6.sp.toPx()).toSp() }
+    val compassFontSp = with(density) { max(sidePx * 0.068f, 7.sp.toPx()).toSp() }
+
+    val sensitometerSlide = (mode as? ReticleMode.Sensitometer)?.isSlide == true
+    val sensCaption = remember(size, density.density, sensitometerSlide) {
+        textMeasurer.measure(
+            text = if (sensitometerSlide) "E-6 D-LOG H" else "H&D CURVE",
+            style = TextStyle(
+                fontSize = captionFontSp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Medium,
+                color = Color.White.copy(alpha = 0.52f),
+            ),
+        )
+    }
+    val compassLayouts = remember(size, density.density) {
+        val compassStyle = TextStyle(
+            fontSize = compassFontSp,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.SemiBold,
+        )
+        listOf(
+            textMeasurer.measure("C", compassStyle.copy(color = Color(0xCC5EBDFF))),
+            textMeasurer.measure("W", compassStyle.copy(color = Color(0xD2FFCF7A))),
+            textMeasurer.measure("G", compassStyle.copy(color = Color(0xCC74E7BF))),
+            textMeasurer.measure("M", compassStyle.copy(color = Color(0xCCDC7ED6))),
+        )
+    }
+    val toneCaption = remember(size, density.density) {
+        textMeasurer.measure(
+            text = "TONE LOUPE",
+            style = TextStyle(
+                fontSize = captionFontSp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Medium,
+                color = Color.White.copy(alpha = 0.52f),
+            ),
+        )
+    }
+    val horizonCaption = remember(size, density.density) {
+        textMeasurer.measure(
+            text = "HORIZON LEVEL",
+            style = TextStyle(
+                fontSize = horizonFontSp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Medium,
+                color = Color.White.copy(alpha = 0.50f),
+            ),
+        )
+    }
 
     val interactiveModifier = if (mode is ReticleMode.ColorHead && (mode.onPreview != null || mode.onCommit != null)) {
         Modifier
@@ -435,18 +492,9 @@ fun OpticalReticle(
                         style = Stroke(width = 1.dp.toPx()),
                     )
 
-                    val caption = textMeasurer.measure(
-                        text = if (mode.isSlide) "E-6 D-LOG H" else "H&D CURVE",
-                        style = TextStyle(
-                            fontSize = max(side * 0.056f, 6.5.sp.toPx()).toSp(),
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Medium,
-                            color = Color.White.copy(alpha = 0.52f),
-                        ),
-                    )
                     drawText(
-                        textLayoutResult = caption,
-                        topLeft = Offset(cx - caption.size.width / 2f, cy + innerR - caption.size.height - side * 0.045f),
+                        textLayoutResult = sensCaption,
+                        topLeft = Offset(cx - sensCaption.size.width / 2f, cy + innerR - sensCaption.size.height - side * 0.045f),
                     )
                 }
 
@@ -463,15 +511,10 @@ fun OpticalReticle(
                     drawLine(Color.White.copy(0.10f), Offset(cx - innerR, cy), Offset(cx + innerR, cy), 0.7.dp.toPx())
                     drawLine(Color.White.copy(0.10f), Offset(cx, cy - innerR), Offset(cx, cy + innerR), 0.7.dp.toPx())
 
-                    val compassStyle = TextStyle(
-                        fontSize = max(side * 0.068f, 7.sp.toPx()).toSp(),
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    val cLayout = textMeasurer.measure("C", compassStyle.copy(color = Color(0xCC5EBDFF)))
-                    val wLayout = textMeasurer.measure("W", compassStyle.copy(color = Color(0xD2FFCF7A)))
-                    val gLayout = textMeasurer.measure("G", compassStyle.copy(color = Color(0xCC74E7BF)))
-                    val mLayout = textMeasurer.measure("M", compassStyle.copy(color = Color(0xCCDC7ED6)))
+                    val cLayout = compassLayouts[0]
+                    val wLayout = compassLayouts[1]
+                    val gLayout = compassLayouts[2]
+                    val mLayout = compassLayouts[3]
                     val inset = innerR * 0.76f
                     drawText(cLayout, topLeft = Offset(cx - inset - cLayout.size.width * 0.5f, cy - cLayout.size.height * 0.5f))
                     drawText(wLayout, topLeft = Offset(cx + inset - wLayout.size.width * 0.5f, cy - wLayout.size.height * 0.5f))
@@ -547,18 +590,9 @@ fun OpticalReticle(
                     }
                     drawPath(curve, color = Color(0xFFF3F2EE), style = Stroke(width = 1.5.dp.toPx()))
 
-                    val caption = textMeasurer.measure(
-                        text = "TONE LOUPE",
-                        style = TextStyle(
-                            fontSize = max(side * 0.056f, 6.5.sp.toPx()).toSp(),
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Medium,
-                            color = Color.White.copy(alpha = 0.52f),
-                        ),
-                    )
                     drawText(
-                        textLayoutResult = caption,
-                        topLeft = Offset(cx - caption.size.width / 2f, cy + innerR - caption.size.height - side * 0.055f),
+                        textLayoutResult = toneCaption,
+                        topLeft = Offset(cx - toneCaption.size.width / 2f, cy + innerR - toneCaption.size.height - side * 0.055f),
                     )
                 }
 
@@ -581,18 +615,9 @@ fun OpticalReticle(
                         )
                         drawCircle(color = signal, radius = 3.2.dp.toPx(), center = center)
                     }
-                    val caption = textMeasurer.measure(
-                        text = "HORIZON LEVEL",
-                        style = TextStyle(
-                            fontSize = max(side * 0.052f, 6.sp.toPx()).toSp(),
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Medium,
-                            color = Color.White.copy(alpha = 0.50f),
-                        ),
-                    )
                     drawText(
-                        textLayoutResult = caption,
-                        topLeft = Offset(cx - caption.size.width / 2f, cy + innerR - caption.size.height - side * 0.055f),
+                        textLayoutResult = horizonCaption,
+                        topLeft = Offset(cx - horizonCaption.size.width / 2f, cy + innerR - horizonCaption.size.height - side * 0.055f),
                     )
                 }
             }
@@ -752,6 +777,45 @@ fun SpectralSensitivityCard(
     val palette = LocalOpticalPalette.current
     val shape = RoundedCornerShape(7.dp)
 
+    // Pre-normalize 81λ sensitivity & Wratten filter curves once per stock/filter change.
+    val normalizedCurves = remember(stock.id) {
+        val baseline = stock.baseline?.sensitivity
+        if (baseline != null && baseline.size >= 3 && baseline.all { it.size >= 8 }) {
+            var minV = Double.POSITIVE_INFINITY
+            var maxV = Double.NEGATIVE_INFINITY
+            for (ch in 0 until 3) {
+                for (raw in baseline[ch]) {
+                    if (raw < minV) minV = raw
+                    if (raw > maxV) maxV = raw
+                }
+            }
+            if (!minV.isFinite()) minV = 0.0
+            if (!maxV.isFinite() || maxV < minV + 0.05) maxV = minV + 0.05
+            val span = maxV - minV
+            // Order: B (2), G (1), R (0) from back to front
+            listOf(2, 1, 0).map { ch ->
+                val series = baseline[ch]
+                FloatArray(series.size) { i -> ((series[i] - minV) / span).coerceIn(0.0, 1.0).toFloat() }
+            }
+        } else {
+            val peaks = listOf(0.20 to 0.09, 0.48 to 0.10, 0.74 to 0.09)
+            peaks.mapIndexed { idx, (centerNorm, widthNorm) ->
+                val peakH = 0.78 + idx * 0.06
+                FloatArray(81) { s ->
+                    val t = s / 80.0
+                    val z = (t - centerNorm) / widthNorm
+                    (peakH * exp(-0.5 * z * z)).toFloat()
+                }
+            }
+        }
+    }
+    val filterTransmittance = remember(mountedFilter) {
+        mountedFilter?.let { f ->
+            FloatArray(31) { i -> (f.rawTransmittance(i) / 100.0).coerceIn(0.0, 1.0).toFloat() }
+        }
+    }
+    val dashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(10f, 7f), 0f) }
+
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -796,72 +860,32 @@ fun SpectralSensitivityCard(
                 drawLine(gridColor, Offset(x, 2f), Offset(x, h - 2f), strokeWidth = 1f)
             }
 
-            val baseline = stock.baseline?.sensitivity
-            if (baseline != null && baseline.size >= 3 && baseline.all { it.size >= 8 }) {
-                // baseline.sensitivity order is [R, G, B] in log or linear scale; normalize cleanly
-                val all = baseline.flatten()
-                val minV = all.minOrNull() ?: 0.0
-                val maxV = (all.maxOrNull() ?: 1.0).coerceAtLeast(minV + 0.05)
-                val span = maxV - minV
-                // Draw B, G, R from back to front
-                val order = listOf(
-                    2 to palette.curveBlue,
-                    1 to palette.curveGreen,
-                    0 to palette.curveRed,
-                )
-                order.forEach { (idx, col) ->
-                    val series = baseline[idx]
-                    val fillPath = Path().apply { moveTo(0f, h - 2f) }
-                    val strokePath = Path()
-                    series.forEachIndexed { i, raw ->
-                        val t = i.toFloat() / (series.lastIndex.coerceAtLeast(1))
-                        val norm = ((raw - minV) / span).coerceIn(0.0, 1.0)
-                        val px = t * w
-                        val py = h - 4f - (norm * (h - 10f)).toFloat()
-                        fillPath.lineTo(px, py)
-                        if (i == 0) strokePath.moveTo(px, py) else strokePath.lineTo(px, py)
-                    }
-                    fillPath.lineTo(w, h - 2f)
-                    fillPath.close()
-                    drawPath(fillPath, color = col.copy(alpha = 0.13f))
-                    drawPath(strokePath, color = col.copy(alpha = 0.90f), style = Stroke(width = 1.6.dp.toPx()))
+            val colors = listOf(palette.curveBlue, palette.curveGreen, palette.curveRed)
+            normalizedCurves.forEachIndexed { idx, series ->
+                val col = colors[idx]
+                val lastIdx = series.lastIndex.coerceAtLeast(1).toFloat()
+                val fillPath = Path().apply { moveTo(0f, h - 2f) }
+                val strokePath = Path()
+                for (i in series.indices) {
+                    val px = (i / lastIdx) * w
+                    val py = h - 4f - series[i] * (h - 10f)
+                    fillPath.lineTo(px, py)
+                    if (i == 0) strokePath.moveTo(px, py) else strokePath.lineTo(px, py)
                 }
-            } else {
-                // Calibrated analytic fallback for stocks without baseline arrays (e.g., Neutral / Instant)
-                val peaks = listOf(
-                    Triple(0.20, 0.09, palette.curveBlue),
-                    Triple(0.48, 0.10, palette.curveGreen),
-                    Triple(0.74, 0.09, palette.curveRed),
-                )
-                peaks.forEachIndexed { idx, (centerNorm, widthNorm, col) ->
-                    val peakH = 0.78 + idx * 0.06
-                    val fillPath = Path().apply { moveTo(0f, h - 2f) }
-                    val strokePath = Path()
-                    for (s in 0..80) {
-                        val t = s / 80.0
-                        val z = (t - centerNorm) / widthNorm
-                        val v = peakH * exp(-0.5 * z * z)
-                        val px = (t * w).toFloat()
-                        val py = h - 4f - (v * (h - 10f)).toFloat()
-                        fillPath.lineTo(px, py)
-                        if (s == 0) strokePath.moveTo(px, py) else strokePath.lineTo(px, py)
-                    }
-                    fillPath.lineTo(w, h - 2f)
-                    fillPath.close()
-                    drawPath(fillPath, color = col.copy(alpha = 0.13f))
-                    drawPath(strokePath, color = col.copy(alpha = 0.90f), style = Stroke(width = 1.6.dp.toPx()))
-                }
+                fillPath.lineTo(w, h - 2f)
+                fillPath.close()
+                drawPath(fillPath, color = col.copy(alpha = 0.13f))
+                drawPath(strokePath, color = col.copy(alpha = 0.90f), style = Stroke(width = 1.6.dp.toPx()))
             }
 
             // Live dashed Wratten filter transmittance curve overlay (mapped 400..700nm into 380..780nm)
-            if (mountedFilter != null) {
+            if (filterTransmittance != null) {
                 val filterPath = Path()
-                for (i in 0..30) {
+                for (i in filterTransmittance.indices) {
                     val nm = 400.0 + i * 10.0
                     val tX = ((nm - 380.0) / 400.0).coerceIn(0.0, 1.0)
-                    val tr = (mountedFilter.rawTransmittance(i) / 100.0).coerceIn(0.0, 1.0)
                     val px = (tX * w).toFloat()
-                    val py = h - 4f - (tr * (h - 10f)).toFloat()
+                    val py = h - 4f - filterTransmittance[i] * (h - 10f)
                     if (i == 0) filterPath.moveTo(px, py) else filterPath.lineTo(px, py)
                 }
                 drawPath(
@@ -869,7 +893,7 @@ fun SpectralSensitivityCard(
                     color = palette.ink.copy(alpha = 0.85f),
                     style = Stroke(
                         width = 1.4.dp.toPx(),
-                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 7f), 0f),
+                        pathEffect = dashEffect,
                     ),
                 )
             }

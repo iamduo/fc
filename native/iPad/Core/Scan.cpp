@@ -1,6 +1,7 @@
 #include "Material.hpp"
 #include "OpticalLabCore.hpp"
 #include "Scene.hpp"
+#include "ThreadPool.hpp"
 #include "../../../filmcomputer/ScanKernel.hpp"
 
 #include <algorithm>
@@ -51,20 +52,13 @@ static_assert(sizeof(pad::Texel) == sizeof(fcscan::Quad), "Texel/Quad layout mis
 
 template <class Fn>
 void scanParallel(size_t count, size_t chunk, Fn fn) {
-#ifdef __APPLE__
-    if (count > chunk) {
-        size_t groups = (count + chunk - 1) / chunk;
-        struct Ctx { size_t count, chunk; Fn *fn; } ctx{count, chunk, &fn};
-        dispatch_apply_f(groups, DISPATCH_APPLY_AUTO, &ctx, [](void *raw, size_t g) {
-            auto *c = static_cast<Ctx *>(raw);
-            size_t lo = g * c->chunk;
-            size_t hi = std::min(lo + c->chunk, c->count);
-            (*c->fn)(lo, hi);
-        });
+    if (count <= chunk || count > size_t(std::numeric_limits<int>::max())) {
+        fn(0, count);
         return;
     }
-#endif
-    fn(0, count);
+    pad::parallelFor(int(count), int(chunk), [&](int lo, int hi) {
+        fn(size_t(lo), size_t(hi));
+    });
 }
 
 fcscan::ScanParams unpackScan(const float *params28) {

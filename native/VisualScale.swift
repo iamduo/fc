@@ -153,11 +153,15 @@ struct ScaleRequest: Equatable {
         let stored = centersDocument == m.document ? centers[axis] : nil
         let center = axis.alignCenter(stored, for: value)
         let stops = axis.stops(centeredAt: center, value: value)
-        return ScaleRequest(session: m.session, edit: m.edit, axis: axis, stops: stops)
+        var canonicalEdit = m.edit
+        canonicalEdit.manual[axis.rawValue] = 0
+        return ScaleRequest(session: m.session, edit: canonicalEdit, axis: axis, stops: stops)
     }
     func audition(_ m: Studio) -> ProofItem? {
         guard !m.stageControls.isEmpty, let hover, rendered == key(m), m.mode == "current", !m.picking, !m.exporting,
-              items.indices.contains(hover), items[hover].metadata["delta"] != 0 else { return nil }
+              items.indices.contains(hover),
+              let value = items[hover].metadata["value"],
+              abs(value - key(m).axis.read(m.edit)) > 1e-8 else { return nil }
         return items[hover]
     }
     func clear() {
@@ -183,7 +187,7 @@ struct ScaleRequest: Equatable {
                 centers = [:]
                 centersDocument = m.document
             }
-            let value = request.axis.read(request.edit)
+            let value = request.axis.read(m.edit)
             centers[request.axis] = abs(value) > request.axis.bound + 1e-8 ? value : request.stops[2]
             items = response
             rendered = request
@@ -411,7 +415,6 @@ struct VisualStripTiles: View {
     @ObservedObject var m: Studio
     @ObservedObject var scale: VisualScale
     var height: CGFloat = 76
-    @ViewState private var retry = 0
 
     var request: ScaleRequest { scale.key(m) }
     var axis: Adjustment { request.axis }
@@ -464,7 +467,10 @@ struct VisualStripTiles: View {
         .frame(height: height)
         .overlay {
             if !scale.problem.isEmpty {
-                Button("Retry previews") { retry += 1 }
+                Button("Retry previews") {
+                    let req = request
+                    Task { await scale.refresh(m, request: req) }
+                }
                     .font(.caption.monospaced())
                     .foregroundStyle(FilmIdentity.signal)
             } else if scale.items.isEmpty && m.hasImage {
@@ -478,11 +484,6 @@ struct VisualStripTiles: View {
                 .overlay { ProgressView().controlSize(.small) }
             }
         }
-        .task(id: m.hasImage ? request : nil) {
-            guard m.hasImage else { scale.clear(); return }
-            await scale.refresh(m, request: request)
-        }
-        .id(retry)
         .onChange(of: m.mode) { _, _ in scale.hover = nil }
         .onDisappear { scale.hover = nil }
     }

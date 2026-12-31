@@ -67,17 +67,21 @@ CORE_LIB="$MAC_WORK/libFilmComputerCore.a"
 CORE_HEADERS=(
     "$CORE_DIR/Bridge.h"
     "$CORE_DIR/Material.hpp"
+    "$CORE_DIR/ThreadPool.hpp"
+    "$CORE_DIR/OpticalLabCore.hpp"
     "$CORE_DIR/Scene.hpp"
     "$CORE_DIR/Draft.hpp"
     "$CORE_DIR/Framing.hpp"
     "$CORE_DIR/Preview.h"
     "$PWD/filmcomputer/fast_kernel.cpp"
+    "$PWD/filmcomputer/negative_fidelity_kernel.cpp"
     "$PWD/filmcomputer/ScanKernel.hpp"
     "$PWD/filmcomputer/ScanIndependent.hpp"
     "$PWD/filmcomputer/Independent.hpp"
     "$PWD/filmcomputer/IndependentGrain.hpp"
     "$PWD/filmcomputer/Highlight15D.hpp"
     "$PWD/filmcomputer/PartialHighlight.hpp"
+    "$PWD/filmcomputer/BayerChromaClean.hpp"
 )
 
 newest_header=0

@@ -335,8 +335,6 @@ struct OpticalFilterBayInline<Proof: View>: View {
     @State private var showingBayonetLab = false
     @State private var showingDataSheet = false
 
-    private let quickFilters: [LensFilter] = [.warmLight, .warm, .amber, .blue]
-
     var body: some View {
         let p = OpticalPalette(lightTable: lightTable)
         VStack(alignment: .leading, spacing: 7) {
@@ -385,11 +383,31 @@ struct OpticalFilterBayInline<Proof: View>: View {
                 }
             }
 
-            HStack(spacing: 6) {
-                bareSlot(p)
-                ForEach(quickFilters, id: \.self) { flt in
-                    filterSlot(flt, palette: p)
-                }
+            OpticalFilterSlotsRow(mounted: mounted, lightTable: lightTable) { selected in
+                mounted = selected
+            }
+            .equatable()
+        }
+    }
+}
+
+private struct OpticalFilterSlotsRow: View, Equatable {
+    let mounted: LensFilter?
+    let lightTable: Bool
+    let onSelect: (LensFilter?) -> Void
+
+    private static let quickFilters: [LensFilter] = [.warmLight, .warm, .amber, .blue]
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.mounted == rhs.mounted && lhs.lightTable == rhs.lightTable
+    }
+
+    var body: some View {
+        let p = OpticalPalette(lightTable: lightTable)
+        HStack(spacing: 6) {
+            bareSlot(p)
+            ForEach(Self.quickFilters, id: \.self) { flt in
+                filterSlot(flt, palette: p)
             }
         }
     }
@@ -397,7 +415,7 @@ struct OpticalFilterBayInline<Proof: View>: View {
     private func bareSlot(_ p: OpticalPalette) -> some View {
         let active = mounted == nil
         return Button {
-            if mounted != nil { mounted = nil }
+            if mounted != nil { onSelect(nil) }
         } label: {
             VStack(spacing: 4) {
                 ZStack {
@@ -427,7 +445,7 @@ struct OpticalFilterBayInline<Proof: View>: View {
     private func filterSlot(_ flt: LensFilter, palette p: OpticalPalette) -> some View {
         let active = mounted == flt
         return Button {
-            mounted = active ? nil : flt
+            onSelect(active ? nil : flt)
         } label: {
             VStack(spacing: 4) {
                 ZStack {

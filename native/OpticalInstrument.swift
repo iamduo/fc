@@ -201,6 +201,25 @@ struct ArchivalRebateBadge: View {
     }
 
     var body: some View {
+        ArchivalRebateBadgeBody(
+            chemistry: chemistry,
+            balance: balance,
+            speed: speed,
+            diverged: diverged,
+            lightTable: lightTable
+        )
+        .equatable()
+    }
+}
+
+private struct ArchivalRebateBadgeBody: View, Equatable {
+    let chemistry: String
+    let balance: String
+    let speed: String
+    let diverged: Bool
+    let lightTable: Bool
+
+    var body: some View {
         let p = OpticalPalette(lightTable: lightTable)
         VStack(spacing: 5) {
             sprockets(p.lineStrong)
@@ -257,6 +276,7 @@ enum OpticalReticleMode {
 struct OpticalReticleView: View {
     let mode: OpticalReticleMode
     var size: CGFloat = 148
+    var onBegin: (() -> Void)? = nil
     var onValueDelta: ((Double) -> Void)? = nil
     var onColorDrag: ((Double, Double) -> Void)? = nil
     var onCommit: (() -> Void)? = nil
@@ -367,6 +387,7 @@ struct OpticalReticleView: View {
             mode: mode,
             size: size,
             lastDrag: $lastDrag,
+            onBegin: onBegin,
             onValueDelta: onValueDelta,
             onColorDrag: onColorDrag,
             onCommit: onCommit
@@ -504,6 +525,23 @@ struct SpectralSensitivityCard: View {
     let mountedFilter: LensFilter?
     var chartHeight: CGFloat = 62
     @Environment(\.opticalLightTable) private var lightTable
+
+    var body: some View {
+        SpectralSensitivityBody(
+            stockID: stockID,
+            mountedFilter: mountedFilter,
+            chartHeight: chartHeight,
+            lightTable: lightTable
+        )
+        .equatable()
+    }
+}
+
+private struct SpectralSensitivityBody: View, Equatable {
+    let stockID: String
+    let mountedFilter: LensFilter?
+    let chartHeight: CGFloat
+    let lightTable: Bool
 
     private var peaks: [(c: Double, w: Double, h: Double)] {
         let lower = stockID.lowercased()
@@ -664,15 +702,21 @@ private struct ReticleDragModifier: ViewModifier {
     let mode: OpticalReticleMode
     let size: CGFloat
     @Binding var lastDrag: CGPoint?
+    let onBegin: (() -> Void)?
     let onValueDelta: ((Double) -> Void)?
     let onColorDrag: ((Double, Double) -> Void)?
     let onCommit: (() -> Void)?
+    @State private var dragging = false
 
     func body(content: Content) -> some View {
         if enabled {
             content.gesture(
                 DragGesture(minimumDistance: 1)
                     .onChanged { g in
+                        if !dragging {
+                            dragging = true
+                            onBegin?()
+                        }
                         if case .colorHead = mode, let onColorDrag {
                             let nx = Double((g.location.x - size / 2) / (size * 0.28)).clamped(to: -1...1)
                             let ny = Double(-(g.location.y - size / 2) / (size * 0.28)).clamped(to: -1...1)
@@ -688,6 +732,7 @@ private struct ReticleDragModifier: ViewModifier {
                         }
                     }
                     .onEnded { _ in
+                        dragging = false
                         lastDrag = nil
                         onCommit?()
                     }

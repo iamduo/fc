@@ -676,15 +676,24 @@ private fun ScanStrip(
     val secondary = s.second
     val decision = s.draft.frozen ?: s.decision
     val crops = remember(s.outputId, control) { mutableStateMapOf<Double, Bitmap>() }
-    LaunchedEffect(s.draft, stops, control, decision) {
-        if (decision == null) return@LaunchedEffect
+    val lastRenderedKey = remember(s.outputId, control) { mutableStateOf<ScanStripKey?>(null) }
+    val stripKey = decision?.let {
+        ScanStripKey.from(frame.id, s.draft, base, control, stops, it) { finish -> s.live(finish) }
+    }
+    val adjusting = s.adjusting
+    LaunchedEffect(stripKey, adjusting) {
+        val key = stripKey ?: return@LaunchedEffect
+        if (adjusting) return@LaunchedEffect
+        if (lastRenderedKey.value == key && stops.all { crops.containsKey(it) }) return@LaunchedEffect
         delay(60)
         crops.keys.toList().filterNot { it in stops }.forEach { crops.remove(it) }
         for (stop in stops.sortedBy { abs(it - base.value(control)) }) {
             val trial = s.live(base.with(control, stop))
-            val bitmap = s.render { engine.renderScanPreview(frame, trial, decision, 720)?.bitmap }
+            // Share the 640 px scan plane with Finish interactive drags to avoid plane eviction.
+            val bitmap = s.render { engine.renderScanPreview(frame, trial, key.decision, 640)?.bitmap }
             if (bitmap != null) crops[stop] = bitmap
         }
+        lastRenderedKey.value = key
     }
     BoxWithConstraints(Modifier.fillMaxWidth().background(palette.rail).padding(horizontal = 8.dp)) {
         val height = if (shallow) (if (secondary != null) 56.dp else 40.dp)

@@ -1,5 +1,7 @@
 #import <Metal/Metal.h>
 #import <Foundation/Foundation.h>
+#include <TargetConditionals.h>
+#include <dispatch/dispatch.h>
 #include "Material.hpp"
 #include "OpticalLabCore.hpp"
 #include "Preview.h"
@@ -26,7 +28,8 @@ using Encoder = id<MTLComputeCommandEncoder>;
 struct Kernels {
     id<MTLDevice> device = MTLCreateSystemDefaultDevice();
     id<MTLCommandQueue> queue = [device newCommandQueue];
-    Pipeline expose, scatter, develop, finish, finishScan, neutral, grainNoise, grainNoiseCoarse, grainFilter;
+    id<MTLCommandQueue> regionQueue = [device newCommandQueue];
+    Pipeline expose, scatter, boxLine, develop, finish, finishScan, neutral, grainNoise, grainNoiseCoarse, grainFilter;
     Pipeline copyPacked, glassBlend, chemAcutance;
 
     Kernels() {
@@ -57,6 +60,7 @@ struct Kernels {
         };
         expose = build(@"exposeFilm");
         scatter = build(@"scatterLight");
+        boxLine = build(@"boxBlurLine");
         develop = build(@"developFilm");
         finish = build(@"finishPrint");
         finishScan = build(@"finishPrintScan");
@@ -69,7 +73,7 @@ struct Kernels {
         chemAcutance = build(@"chemicalAcutance");
     }
     bool ready() const {
-        return queue && expose && scatter && develop && finish && finishScan && neutral &&
+        return queue && regionQueue && expose && scatter && boxLine && develop && finish && finishScan && neutral &&
                grainNoise && grainNoiseCoarse && grainFilter && copyPacked && glassBlend && chemAcutance;
     }
 };
@@ -99,6 +103,7 @@ static const Kernels &sharedKernels() {
 
 struct TileEngine {
     const Kernels &kernels;
+    id<MTLCommandQueue> commandQueue;
     int w = 0, h = 0;
     size_t capacity = 0;
     Buffer input, exposure, density, temp, boxes, grain, grainCoarse, view, filmCurve, paperCurve, exposureTable, lampBuffer;
@@ -119,7 +124,8 @@ struct TileEngine {
     float densityShift[3] = {0, 0, 0};
     double lampWarmth = 0, lampTint = 0;
 
-    explicit TileEngine(const Kernels &k) : kernels(k) {}
+    explicit TileEngine(const Kernels &k, id<MTLCommandQueue> q = nil)
+        : kernels(k), commandQueue(q ?: k.queue) {}
 
     Buffer buffer(size_t size, const void *data = nullptr) const {
         Buffer b = data ? [kernels.device newBufferWithBytes:data length:size options:MTLResourceStorageModeShared]
@@ -201,6 +207,29 @@ struct TileEngine {
         [encoder dispatchThreads:MTLSizeMake(w, h, 1) threadsPerThreadgroup:MTLSizeMake(16, 8, 1)];
     }
 
+    void launchBoxPass(Encoder e, OpticalPass &k, Buffer src, Buffer dst) const {
+        const int length = k.horizontal ? w : h;
+        if (k.radius >= 8 && length >= 32) {
+            const int chunkLen = max(128, min(length, 4 * k.radius));
+            const int chunks = (length + chunkLen - 1) / chunkLen;
+            k.chunkLen = chunkLen;
+            [e setBytes:&k length:sizeof(k) atIndex:3];
+            [e setComputePipelineState:kernels.boxLine];
+            [e setBuffer:src offset:0 atIndex:1];
+            [e setBuffer:dst offset:0 atIndex:2];
+            if (k.horizontal) {
+                [e dispatchThreads:MTLSizeMake(chunks, h, 1)
+                    threadsPerThreadgroup:MTLSizeMake(min(chunks, 4), min(h, 16), 1)];
+            } else {
+                [e dispatchThreads:MTLSizeMake(w, chunks, 1)
+                    threadsPerThreadgroup:MTLSizeMake(min(w, 32), min(chunks, 2), 1)];
+            }
+            return;
+        }
+        [e setBytes:&k length:sizeof(k) atIndex:3];
+        launch(e, kernels.scatter, src, dst);
+    }
+
     void blurBoxChannel(Encoder e, Buffer field, int c, double sigma, double amount, bool inhibit) {
         if (!boxes) boxes = privateBuffer(capacity * 16);
         OpticalPass k{};
@@ -213,8 +242,7 @@ struct TileEngine {
         auto run = [&](Buffer src, Buffer dst, bool horizontal, bool finalPass) {
             k.horizontal = horizontal;
             k.blend = finalPass ? (inhibit ? 2 : 1) : 0;
-            [e setBytes:&k length:sizeof(k) atIndex:3];
-            launch(e, kernels.scatter, src, dst);
+            launchBoxPass(e, k, src, dst);
         };
         for (int i = 0; i < 4; i++) {
             k.radius = low / 2 + (i < count);
@@ -243,8 +271,7 @@ struct TileEngine {
             auto run = [&](Buffer src, Buffer dst, bool horizontal, bool finalPass) {
                 k.horizontal = horizontal;
                 k.blend = finalPass ? blendMode : 0;
-                [e setBytes:&k length:sizeof(k) atIndex:3];
-                launch(e, kernels.scatter, src, dst);
+                launchBoxPass(e, k, src, dst);
             };
             for (int i = 0; i < 4; i++) {
                 k.radius = low / 2 + (i < count);
@@ -415,7 +442,7 @@ struct TileEngine {
             }
         }
 
-        id<MTLCommandBuffer> command = [kernels.queue commandBuffer];
+        id<MTLCommandBuffer> command = [commandQueue commandBuffer];
         Encoder e = [command computeCommandEncoder];
         if (!e) return false;
         if (m.neutral) {
@@ -738,7 +765,14 @@ struct RegionState {
             if (m.hasSpectralHalation) {
                 double maxS = m.plateSigma;
                 for (double s : m.tirSigmas) maxS = max(maxS, s);
-                pad += supportRadius(maxS / pitch);
+                int rHal = supportRadius(maxS / pitch);
+                int rLocal = (x[6] != 0)
+                    ? (m.acutanceMode == 1
+                        ? supportRadius(kAcutanceOuterUm / pitch) + supportRadius(kAcutanceInnerUm / pitch)
+                        : supportRadius(o.local / pitch))
+                    : 0;
+                int rGlass = m.lensGlass > 0 ? supportRadius(kGlassSbSigmaFrac * double(fullW)) : 0;
+                pad = max(pad, rHal + rLocal + rGlass);
             } else {
                 double s = o.back / pitch;
                 pad += supportRadius(s) + supportRadius(2.6 * s);
@@ -789,8 +823,17 @@ struct RegionState {
         int pad = computePad(m, fullW, fullH, x);
         if (pad < 0) return 0;
 
-        // Bound peak Metal scratch to ~180 MB (1.8M pixels * ~100 B/px across intermediates).
+        // Bound peak Metal scratch per platform: ~180 MB on iPad (Jetsam safe),
+        // scaling up to 25M px on >=64 GB macOS unified memory to avoid huge
+        // halo overdraw on 12–100 MP photographs and wide spectral halation.
+#if TARGET_OS_OSX
+        const uint64_t physMem = NSProcessInfo.processInfo.physicalMemory;
+        const size_t kMaxTilePixels = physMem >= (64ULL << 30) ? 25000000
+                                    : (physMem >= (32ULL << 30) ? 16777216
+                                    : (physMem >= (16ULL << 30) ? 9000000 : 4500000));
+#else
         constexpr size_t kMaxTilePixels = 1800000;
+#endif
         const bool downsample = (dstW < regionW || dstH < regionH);
         const double scaleX = double(regionW) / double(dstW);
         const double scaleY = double(regionH) / double(dstH);
@@ -802,10 +845,17 @@ struct RegionState {
 
         int dStepW = dstW, dStepH = dstH;
         if (multiTile) {
-            int maxInnerSrc = max(192, 1340 - 2 * pad);
+            const int maxSide = int(std::sqrt(double(kMaxTilePixels)));
+            int maxInnerSrc = max(192, maxSide - 2 * pad - 2);
             size_t tileBudget = kMaxTilePixels;
-            if (2 * pad >= 1024) {
-                size_t minTile = size_t(min(fullW, 2 * pad + 256)) * size_t(min(fullH, 2 * pad + 256));
+            if (2 * pad >= maxSide - 384) {
+#if TARGET_OS_OSX
+                int targetInner = clamp(pad / 2, 512, 2048);
+#else
+                int targetInner = 256;
+#endif
+                maxInnerSrc = targetInner;
+                size_t minTile = size_t(min(fullW, 2 * pad + targetInner + 2)) * size_t(min(fullH, 2 * pad + targetInner + 2));
                 tileBudget = max(kMaxTilePixels, minTile);
             }
             dStepW = max(32, min(dstW, int(floor(maxInnerSrc / scaleX))));
@@ -830,7 +880,7 @@ struct RegionState {
             }
         }
 
-        if (!engine) engine = std::make_unique<TileEngine>(k);
+        if (!engine) engine = std::make_unique<TileEngine>(k, k.regionQueue);
         if (stockToken == 0 || cachedStockToken != stockToken) {
             engine->invalidate();
             cachedStockToken = stockToken;
@@ -898,32 +948,52 @@ struct RegionState {
                         memcpy(dstRow, srcRow, size_t(tw) * 8);
                     }
                 } else {
-                    for (int dy = dy0; dy < dy1; dy++) {
-                        int r0 = max(sy0, y0 + int(floor(dy * scaleY)));
-                        int r1 = min(sy1, max(r0 + 1, y0 + int(ceil((dy + 1) * scaleY))));
-                        uint16_t *dstRow = outRGBA + (size_t(dy) * dstW + dx0) * 4;
-                        for (int dx = dx0; dx < dx1; dx++, dstRow += 4) {
-                            int c0 = max(sx0, x0 + int(floor(dx * scaleX)));
-                            int c1 = min(sx1, max(c0 + 1, x0 + int(ceil((dx + 1) * scaleX))));
-                            uint64_t sr = 0, sg = 0, sb = 0;
-                            uint64_t count = uint64_t(r1 - r0) * uint64_t(c1 - c0);
-                            for (int ry = r0; ry < r1; ry++) {
-                                const uint16_t *p = src + (size_t(ry - top) * tileW + (c0 - left)) * 4;
-                                for (int rx = c0; rx < c1; rx++, p += 4) {
-                                    sr += p[0]; sg += p[1]; sb += p[2];
+                    auto downsampleRows = [&](int rowBegin, int rowEnd) {
+                        for (int dy = rowBegin; dy < rowEnd; dy++) {
+                            int r0 = max(sy0, y0 + int(floor(dy * scaleY)));
+                            int r1 = min(sy1, max(r0 + 1, y0 + int(ceil((dy + 1) * scaleY))));
+                            uint16_t *dstRow = outRGBA + (size_t(dy) * dstW + dx0) * 4;
+                            for (int dx = dx0; dx < dx1; dx++, dstRow += 4) {
+                                int c0 = max(sx0, x0 + int(floor(dx * scaleX)));
+                                int c1 = min(sx1, max(c0 + 1, x0 + int(ceil((dx + 1) * scaleX))));
+                                uint64_t sr = 0, sg = 0, sb = 0;
+                                uint64_t count = uint64_t(r1 - r0) * uint64_t(c1 - c0);
+                                for (int ry = r0; ry < r1; ry++) {
+                                    const uint16_t *p = src + (size_t(ry - top) * tileW + (c0 - left)) * 4;
+                                    for (int rx = c0; rx < c1; rx++, p += 4) {
+                                        sr += p[0]; sg += p[1]; sb += p[2];
+                                    }
                                 }
+                                dstRow[0] = uint16_t((sr + count / 2) / count);
+                                dstRow[1] = uint16_t((sg + count / 2) / count);
+                                dstRow[2] = uint16_t((sb + count / 2) / count);
+                                dstRow[3] = 65535;
                             }
-                            dstRow[0] = uint16_t((sr + count / 2) / count);
-                            dstRow[1] = uint16_t((sg + count / 2) / count);
-                            dstRow[2] = uint16_t((sb + count / 2) / count);
-                            dstRow[3] = 65535;
                         }
+                    };
+                    const int rows = dy1 - dy0;
+                    if (rows >= 32 && size_t(sx1 - sx0) * size_t(sy1 - sy0) >= 200000) {
+                        const int workers = min(10, max(1, rows / 16));
+                        auto task = [&](size_t t) {
+                            int rb = dy0 + int(int64_t(t) * rows / workers);
+                            int re = dy0 + int(int64_t(t + 1) * rows / workers);
+                            downsampleRows(rb, re);
+                        };
+                        dispatch_apply_f(workers, DISPATCH_APPLY_AUTO, &task,
+                                         [](void *f, size_t i) { (*static_cast<decltype(task) *>(f))(i); });
+                    } else {
+                        downsampleRows(dy0, dy1);
                     }
                 }
             }
         }
         if (pad_zoom_is_cancelled(cancelToken)) return 2;
+#if TARGET_OS_OSX
+        scratch.keep = !multiTile && sourceToken != 0 &&
+                       (tileOutput.length + (engine ? engine->tileBytes() : 0)) <= physMem / 8;
+#else
         scratch.keep = !multiTile && sourceToken != 0;
+#endif
         return 1;
     }
 };

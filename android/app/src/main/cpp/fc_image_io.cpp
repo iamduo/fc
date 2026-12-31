@@ -1,4 +1,5 @@
 #include "fc_image_io.hpp"
+#include "ThreadPool.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -63,39 +64,59 @@ inline const float *srgb8Lut() {
     return lut.data();
 }
 
+inline const uint8_t *linearToSrgb8Lut() {
+    static const auto lut = [] {
+        std::vector<uint8_t> v(65536);
+        for (int i = 0; i < 65536; ++i) {
+            float x = float(i) * (1.f / 65535.f);
+            v[size_t(i)] = uint8_t(std::lrintf(linearToSrgb(x) * 255.f));
+        }
+        return v;
+    }();
+    return lut.data();
+}
+
 } // namespace
 
 void encodeLinearToRgba8(const float *linearRgb, int w, int h, uint8_t *rgba8, int strideBytes) {
-    for (int y = 0; y < h; ++y) {
-        const float *src = linearRgb + size_t(y) * w * 3;
-        uint8_t *dst = rgba8 + size_t(y) * strideBytes;
-        for (int x = 0; x < w; ++x) {
-            dst[0] = uint8_t(std::lrintf(linearToSrgb(src[0]) * 255.f));
-            dst[1] = uint8_t(std::lrintf(linearToSrgb(src[1]) * 255.f));
-            dst[2] = uint8_t(std::lrintf(linearToSrgb(src[2]) * 255.f));
-            dst[3] = 255;
-            src += 3;
-            dst += 4;
+    const uint8_t *lut = linearToSrgb8Lut();
+    pad::parallelFor(h, std::max(1, 16384 / std::max(1, w)), [=](int y0, int y1) {
+        for (int y = y0; y < y1; ++y) {
+            const float *src = linearRgb + size_t(y) * w * 3;
+            uint8_t *dst = rgba8 + size_t(y) * strideBytes;
+            for (int x = 0; x < w; ++x) {
+                int r = int(std::clamp(src[0], 0.f, 1.f) * 65535.f + 0.5f);
+                int g = int(std::clamp(src[1], 0.f, 1.f) * 65535.f + 0.5f);
+                int b = int(std::clamp(src[2], 0.f, 1.f) * 65535.f + 0.5f);
+                dst[0] = lut[r];
+                dst[1] = lut[g];
+                dst[2] = lut[b];
+                dst[3] = 255;
+                src += 3;
+                dst += 4;
+            }
         }
-    }
+    });
 }
 
 void decodeRgba8ToRec2020(const uint8_t *rgba8, int w, int h, int strideBytes, float *rec2020) {
     const float *lut = srgb8Lut();
-    for (int y = 0; y < h; ++y) {
-        const uint8_t *src = rgba8 + size_t(y) * strideBytes;
-        float *dst = rec2020 + size_t(y) * w * 3;
-        for (int x = 0; x < w; ++x) {
-            float r = lut[src[0]], g = lut[src[1]], b = lut[src[2]];
-            float luma = 0.2126f * r + 0.7152f * g + 0.0722f * b;
-            float s = luma > 0.18f ? (0.18f + (luma - 0.18f) * 0.82f / std::max(1.f - luma, 0.14f)) / luma : 1.f;
-            dst[0] = (0.6274039f * r + 0.3292830f * g + 0.0433131f * b) * s;
-            dst[1] = (0.0690973f * r + 0.9195404f * g + 0.0113623f * b) * s;
-            dst[2] = (0.0163914f * r + 0.0880133f * g + 0.8955953f * b) * s;
-            src += 4;
-            dst += 3;
+    pad::parallelFor(h, std::max(1, 16384 / std::max(1, w)), [=](int y0, int y1) {
+        for (int y = y0; y < y1; ++y) {
+            const uint8_t *src = rgba8 + size_t(y) * strideBytes;
+            float *dst = rec2020 + size_t(y) * w * 3;
+            for (int x = 0; x < w; ++x) {
+                float r = lut[src[0]], g = lut[src[1]], b = lut[src[2]];
+                float luma = 0.2126f * r + 0.7152f * g + 0.0722f * b;
+                float s = luma > 0.18f ? (0.18f + (luma - 0.18f) * 0.82f / std::max(1.f - luma, 0.14f)) / luma : 1.f;
+                dst[0] = (0.6274039f * r + 0.3292830f * g + 0.0433131f * b) * s;
+                dst[1] = (0.0690973f * r + 0.9195404f * g + 0.0113623f * b) * s;
+                dst[2] = (0.0163914f * r + 0.0880133f * g + 0.8955953f * b) * s;
+                src += 4;
+                dst += 3;
+            }
         }
-    }
+    });
 }
 
 bool writePng16(const char *path, const float *linearRgb, int w, int h, std::string &err) {

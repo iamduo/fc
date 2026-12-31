@@ -691,6 +691,7 @@ extension Edit {
     private var activeDragKey: String?
     private var dragRecordedUndo = false
     private var dragRecordedHistory = false
+    private var dragDirtyEdit = false
     var axis: Control = .exposure
     // These are presentation choices only. Visiting a stage never changes the
     // selected output, meters the frame again, or creates a history entry.
@@ -873,7 +874,11 @@ extension Edit {
             pendingLabTechReEvaluation = false
         }
         alignScales()
-        saveEdit()
+        if activeDragKey != nil {
+            dragDirtyEdit = true
+        } else {
+            saveEdit()
+        }
         selectStage(edit.canOpenScanWorkspace ? editingStage : .develop)
     }
     func update(replay: Bool = false, preserveFrozen: Bool = false, manageScan: Bool = true,
@@ -924,13 +929,17 @@ extension Edit {
         activeDragKey = coalesceKey
         dragRecordedUndo = false
         dragRecordedHistory = false
+        dragDirtyEdit = false
     }
 
     func endDrag() {
         let hadDrag = activeDragKey != nil
+        let dirtyEdit = dragDirtyEdit
         activeDragKey = nil
         dragRecordedUndo = false
         dragRecordedHistory = false
+        dragDirtyEdit = false
+        if dirtyEdit { saveEdit() }
         if hadDrag { proofStore.persist() }
     }
 

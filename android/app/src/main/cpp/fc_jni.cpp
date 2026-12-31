@@ -35,6 +35,18 @@ struct NativeRaster {
     }
 };
 
+struct NativeCpuPreview {
+    void *handle;
+    int w;
+    int h;
+    std::vector<float> linear;
+    NativeCpuPreview(void *p, int width, int height)
+        : handle(p), w(width), h(height), linear(size_t(width) * height * 3) {}
+    ~NativeCpuPreview() {
+        if (handle) pad_cpu_preview_close(handle);
+    }
+};
+
 std::string jstr(JNIEnv *env, jstring s) {
     if (!s) return {};
     const char *c = env->GetStringUTFChars(s, nullptr);
@@ -409,6 +421,64 @@ JNI_FN(jboolean, nativeRenderToBitmap)(JNIEnv *env, jobject, jlong stockPtr, jlo
         std::vector<float> scaled(size_t(info.width) * info.height * 3);
         pad_scale(linear.data(), fw, fh, scaled.data(), int(info.width), int(info.height));
         return scanBitmap(env, outBitmap, scaled.data(), info.width, info.height);
+    } catch (...) { return JNI_FALSE; }
+}
+
+JNI_FN(jlong, nativeCpuPreviewCreate)(JNIEnv *, jobject, jlong rasterHandle) {
+    if (!rasterHandle) return 0;
+    auto *src = reinterpret_cast<NativeRaster *>(rasterHandle);
+    void *preview = pad_cpu_preview_create(src->data, src->w, src->h);
+    if (!preview) return 0;
+    try {
+        return reinterpret_cast<jlong>(new NativeCpuPreview(preview, src->w, src->h));
+    } catch (...) {
+        pad_cpu_preview_close(preview);
+        return 0;
+    }
+}
+
+JNI_FN(void, nativeCpuPreviewClose)(JNIEnv *, jobject, jlong previewHandle) {
+    delete reinterpret_cast<NativeCpuPreview *>(previewHandle);
+}
+
+JNI_FN(jboolean, nativeCpuPreviewRenderToBitmap)(JNIEnv *env, jobject, jlong previewHandle, jlong stockPtr,
+                                                 jdoubleArray controlsArr, jint seed, jint filter,
+                                                 jint cropX, jint cropY, jint cropW, jint cropH,
+                                                 jobject outBitmap, jfloatArray scan) {
+    if (!previewHandle || !stockPtr || !controlsArr || !outBitmap) return JNI_FALSE;
+    if (env->GetArrayLength(controlsArr) < 9) return JNI_FALSE;
+    auto *preview = reinterpret_cast<NativeCpuPreview *>(previewHandle);
+    jdouble controls[9];
+    env->GetDoubleArrayRegion(controlsArr, 0, 9, controls);
+
+    AndroidBitmapInfo info{};
+    if (AndroidBitmap_getInfo(env, outBitmap, &info) != ANDROID_BITMAP_RESULT_SUCCESS) return JNI_FALSE;
+    if (info.format != ANDROID_BITMAP_FORMAT_RGBA_8888) return JNI_FALSE;
+
+    ScanParams params{};
+    const float *scanPtr = nullptr;
+    if (scan) {
+        if (!readScan(env, scan, params)) return JNI_FALSE;
+        scanPtr = params.data();
+    }
+
+    if (preview->linear.size() != size_t(preview->w) * preview->h * 3) {
+        try { preview->linear.resize(size_t(preview->w) * preview->h * 3); }
+        catch (...) { return JNI_FALSE; }
+    }
+    int ok = pad_cpu_preview_render(preview->handle, reinterpret_cast<void *>(stockPtr),
+                                    controls, uint32_t(seed), filter, scanPtr, preview->linear.data());
+    if (!ok) return JNI_FALSE;
+
+    int fw = preview->w, fh = preview->h;
+    compactCrop(preview->linear.data(), fw, fh, cropX, cropY, cropW, cropH);
+    if (int(info.width) == fw && int(info.height) == fh) {
+        return scanBitmap(env, outBitmap, preview->linear.data(), fw, fh);
+    }
+    try {
+        std::vector<float> scaled(size_t(info.width) * info.height * 3);
+        pad_scale(preview->linear.data(), fw, fh, scaled.data(), int(info.width), int(info.height));
+        return scanBitmap(env, outBitmap, scaled.data(), int(info.width), int(info.height));
     } catch (...) { return JNI_FALSE; }
 }
 

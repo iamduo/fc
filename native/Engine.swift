@@ -436,26 +436,33 @@ func offerTestStrips(_ edit:Edit, _ reply:Object) -> Bool {
     return subjects.contains { ($0["L"] as? Double ?? 100)<16 }
 }
 
-/// Serial requests keep the renderer, spectral tables and scene evidence alive.
-/// Runs natively in-process on C++17 / Metal / LibRaw by default; set FC_PYTHON_WORKER=1
-/// only to compare against the offline Python reference subprocess.
+/// Multi-lane native engine keeps interactive previews decoupled from full-size
+/// settled renders and background strips. Set FC_PYTHON_WORKER=1 only to compare
+/// against the offline Python reference subprocess.
 final class PipeEngine: @unchecked Sendable {
     private let usePythonSubprocess = ProcessInfo.processInfo.environment["FC_PYTHON_WORKER"] == "1"
+    private let pythonLock = NSLock()
     private lazy var native = NativeMacEngine()
     private var child:Process?
     private var writer: FileHandle?
     private var reader: FileHandle?
     private var pending=Data()
+    var usesNativeEngine: Bool { !usePythonSubprocess }
+    var usesMetalPreview: Bool {
+        !usePythonSubprocess && ProcessInfo.processInfo.environment["FC_METAL"] != "0"
+    }
     var isRunning: Bool { usePythonSubprocess ? (child?.isRunning == true) : true }
     deinit {
         try? writer?.close()
         try? reader?.close()
         if child?.isRunning == true { child?.terminate() }
     }
-    func call(_ payload:Object) throws -> (Object,[Data]) {
+    func call(_ payload:Object, cancelToken: UInt64 = 0, isCancelled: (() -> Bool)? = nil) throws -> (Object,[Data]) {
         if !usePythonSubprocess {
-            return try native.call(payload)
+            return try native.call(payload, cancelToken: cancelToken, isCancelled: isCancelled)
         }
+        pythonLock.lock()
+        defer { pythonLock.unlock() }
         if child?.isRunning != true {
             // Let macOS address the initial file access request to the editor.
             // An interpreter waiting on Documents cannot report a startup error.
@@ -639,8 +646,9 @@ struct Inspection {
 
     func callWorkerDirect(_ payload: Object) async throws -> (Object, [Data]) {
         let transport = engine
+        let targetQueue = dispatchQueue(for: payload)
         return try await withCheckedThrowingContinuation { continuation in
-            queue.async {
+            targetQueue.async {
                 continuation.resume(with: Result { try transport.call(payload) })
             }
         }
@@ -749,9 +757,12 @@ struct Inspection {
     private var past: [Snapshot] = []
     private var future: [Snapshot] = []
     private var refinement: Task<Void, Never>?
+    private var refinementToken: UInt64 = 0
+    private var detailToken: UInt64 = 0
     private var gesture = 0
     private var grouping = false
     private var recordedDrag = false
+    @Published private(set) var isDragging = false
     var canUndo: Bool { !past.isEmpty && !exporting && !inStockLab && !browsing }
     var canRedo: Bool { !future.isEmpty && !exporting && !inStockLab && !browsing }
     @Published var inStockLab = false
@@ -796,9 +807,34 @@ struct Inspection {
     func placeScale(_ point: CGPoint) {
         scalePoint = CGPoint(x: min(1, max(0, point.x)), y: min(1, max(0, point.y)))
     }
-    func trimMemory() {
+    private func cancelRefinement() {
         refinement?.cancel()
         refinement = nil
+        if refinementToken != 0 {
+            pad_zoom_cancel_token(refinementToken)
+            refinementToken = 0
+        }
+    }
+
+    private func cancelDetail() {
+        if detailToken != 0 {
+            pad_zoom_cancel_token(detailToken)
+            detailToken = 0
+        }
+    }
+
+    private func dispatchQueue(for payload: Object) -> DispatchQueue {
+        guard engine.usesNativeEngine else { return queue }
+        switch NativeMacEngine.lane(for: payload) {
+        case .interactive: return queue
+        case .refinement: return refinementQueue
+        case .auxiliary: return auxiliaryQueue
+        }
+    }
+
+    func trimMemory() {
+        cancelRefinement()
+        cancelDetail()
         next?.cancel()
         next = nil
         let transport = engine
@@ -809,13 +845,19 @@ struct Inspection {
     }
     func groupDrag(_ dragging: Bool) {
         guard dragging != grouping else { return }
-        let finishPreview = grouping && recordedDrag && !exporting && ["current", "unassisted"].contains(mode)
+        if dragging {
+            cancelRefinement()
+        }
+        let hadDragEdit = grouping && recordedDrag
+        let finishPreview = hadDragEdit && !exporting && ["current", "unassisted"].contains(mode)
         gesture += 1
         grouping = dragging
+        isDragging = dragging
         recordedDrag = false
-        if !dragging {
-            persist()
-            persistProofHistory()
+        if !dragging && hadDragEdit {
+            storeActive()
+            recordPersistentHistory(label: inferHistoryLabel(changedStock: false),
+                                    coalesceKey: "drag:\(active.edit.stockID):\(active.edit.scanOutputID)")
         }
         if finishPreview { update() }
     }
@@ -829,9 +871,11 @@ struct Inspection {
         }
         let changedStock = active.edit.stockID != edit.stockID || active.edit.virtual != edit.virtual
         active = Snapshot(edit: edit, frozen: frozen, individual: active.individual || (changedStock && currentRoll != nil))
-        storeActive()
-        recordPersistentHistory(label: label ?? inferHistoryLabel(changedStock: changedStock),
-                                coalesceKey: coalesceKey ?? (grouping ? "drag:\(active.edit.stockID):\(active.edit.scanOutputID)" : nil))
+        if !grouping {
+            storeActive()
+            recordPersistentHistory(label: label ?? inferHistoryLabel(changedStock: changedStock),
+                                    coalesceKey: coalesceKey)
+        }
     }
 
     private func inferHistoryLabel(changedStock: Bool) -> String {
@@ -1547,22 +1591,37 @@ struct Inspection {
         func cancel() { lock.lock(); cancelled = true; lock.unlock() }
     }
 
-    func requestFrames(_ payload: Object) async throws -> (Object, [Data]) {
+    func requestFrames(_ payload: Object, cancelToken explicitToken: UInt64? = nil) async throws -> (Object, [Data]) {
         let transport = engine, id = UUID().uuidString
         let flag = CancelFlag()
+        let targetQueue = dispatchQueue(for: payload)
+        let token: UInt64
+        if let explicitToken {
+            token = explicitToken
+        } else if transport.usesNativeEngine,
+                  NativeMacEngine.lane(for: payload) == .refinement,
+                  (payload["mode"] as? String) != "export" {
+            let pane: Int32 = (payload["split"] as? Bool == true) ? 1 : 0
+            token = pad_zoom_begin(pane)
+        } else {
+            token = 0
+        }
         func send(_ message: Object) async throws -> (Object, [Data]) {
             try await withTaskCancellationHandler {
                 try await withCheckedThrowingContinuation { continuation in
-                    queue.async {
-                        if flag.isCancelled {
+                    targetQueue.async {
+                        if flag.isCancelled || (token != 0 && pad_zoom_is_cancelled(token) != 0) {
                             continuation.resume(throwing: CancellationError())
                             return
                         }
-                        continuation.resume(with: Result { try transport.call(message) })
+                        continuation.resume(with: Result {
+                            try transport.call(message, cancelToken: token, isCancelled: { flag.isCancelled })
+                        })
                     }
                 }
             } onCancel: {
                 flag.cancel()
+                if token != 0 { pad_zoom_cancel_token(token) }
             }
         }
         try Task.checkCancellation()
@@ -1580,7 +1639,8 @@ struct Inspection {
             return result
         } catch {
             flag.cancel()
-            if Task.isCancelled {
+            if token != 0 { pad_zoom_cancel_token(token) }
+            if Task.isCancelled && !transport.usesNativeEngine {
                 queue.async { _ = try? transport.call(["mode": "cancel", "job": id]) }
             }
             throw error
@@ -1671,11 +1731,15 @@ struct Inspection {
     @Published var credit=""
     @Published var fileSaved: URL?
     var next:DispatchWorkItem?
-    var queue=DispatchQueue(label:"studio.engine",qos:.userInitiated)
+    var queue=DispatchQueue(label:"studio.engine",qos:.userInteractive)
+    private let refinementQueue=DispatchQueue(label:"studio.engine.refinement",qos:.utility)
+    private let auxiliaryQueue=DispatchQueue(label:"studio.engine.auxiliary",qos:.utility)
     private let engine=PipeEngine()
     private var number=0
     private var inFlight=false
     private var deferred:(Object,Int)?
+    private var refinementInFlight=false
+    private var deferredRefinement:(Object,Int)?
     var proofLabel: String {
         switch mode {
         case "strips": return "Click to keep a version. White and black show the fraction near each display limit."
@@ -1877,7 +1941,8 @@ struct Inspection {
         if mode=="proof" || mode=="strips" || (mode=="compare" && edit.material=="neutral") {mode="current"}
         if mode=="unassisted" && edit.assist {mode="current"}
         if slow && grouping && ["current", "unassisted"].contains(mode) {
-            update(extra: ["gesture": gesture, "edge": 800])
+            let dragEdge = (engine.usesMetalPreview && edit.stock_variant == nil && edit.activeScan?.hasDetail != true) ? 1160 : 800
+            update(extra: ["gesture": gesture, "edge": dragEdge])
         } else {
             update(delay: slow ? 0 : 0.01)
         }
@@ -1942,8 +2007,8 @@ struct Inspection {
     }
     func update(delay:Double=0,extra:Object=[:],command:String?=nil){
         guard let url=source else{return}
-        refinement?.cancel()
-        refinement = nil
+        cancelRefinement()
+        cancelDetail()
         number+=1;next?.cancel();waiting=true;error=""
         refining=extra["settled"] as? Bool == true
         if command != "export" {settled=false;shadowTradeoff=false}
@@ -1957,12 +2022,15 @@ struct Inspection {
         if mode == "strips", interval > 0 { req["interval"] = interval }
         for (key,value) in extra{req[key]=value}
         if refining {
+            let tok = engine.usesNativeEngine ? pad_zoom_begin(0) : 0
+            refinementToken = tok
             refinement = Task { [weak self] in
                 guard let self else { return }
                 let result: Result<(Object, [Data]), Error>
-                do { result = .success(try await self.requestFrames(req)) }
+                do { result = .success(try await self.requestFrames(req, cancelToken: tok)) }
                 catch { result = .failure(error) }
                 guard !Task.isCancelled, self.number == index else { return }
+                if self.refinementToken == tok { self.refinementToken = 0 }
                 self.receive(result, request: req, index: index)
             }
             return
@@ -1975,6 +2043,10 @@ struct Inspection {
     }
     func enqueue(_ request:Object,_ index:Int){
         guard index==number else{return}
+        if engine.usesNativeEngine && NativeMacEngine.lane(for: request) == .refinement {
+            enqueueRefinement(request, index)
+            return
+        }
         if inFlight {deferred=(request,index);return}
         inFlight=true
         let transport=engine
@@ -1994,6 +2066,34 @@ struct Inspection {
                     self.presentation = draft
                 }
                 if let (r,i)=self.deferred {self.deferred=nil;self.enqueue(r,i)}
+            }
+        }
+    }
+
+    private func enqueueRefinement(_ request: Object, _ index: Int) {
+        guard index == number else { return }
+        if refinementInFlight { deferredRefinement = (request, index); return }
+        refinementInFlight = true
+        let transport = engine
+        let isExport = (request["mode"] as? String) == "export"
+        let tok: UInt64 = isExport ? 0 : pad_zoom_begin(0)
+        if tok != 0 { detailToken = tok }
+        refinementQueue.async {
+            let result = Result {
+                try transport.call(request, cancelToken: tok, isCancelled: {
+                    tok != 0 && pad_zoom_is_cancelled(tok) != 0
+                })
+            }
+            DispatchQueue.main.async {
+                self.refinementInFlight = false
+                if tok != 0 && self.detailToken == tok { self.detailToken = 0 }
+                if index == self.number {
+                    self.receive(result, request: request, index: index)
+                }
+                if let (r, i) = self.deferredRefinement {
+                    self.deferredRefinement = nil
+                    self.enqueueRefinement(r, i)
+                }
             }
         }
     }
@@ -2040,21 +2140,26 @@ struct Inspection {
                     }
                 }
                 self.presentation=shown
-                self.settled=reply["settled"] as? Bool == true
+                let nowSettled = reply["settled"] as? Bool == true
+                if self.settled != nowSettled { self.settled = nowSettled }
                 if request["gesture"] == nil && !self.settled && ["current","unassisted"].contains(self.mode) {
                     // Never let an older full-size pass replace a newer edit.
                     DispatchQueue.main.asyncAfter(deadline:.now()+0.14) {
-                        guard self.number==index, !self.exporting else{return}
+                        guard self.number==index, !self.exporting, !self.grouping else{return}
                         self.update(extra:["settled":true])
                     }
                 }
                 let scene=reply["scene"] as? Object ?? [:]
                 let d=reply["decision"] as? Object ?? [:]
                 let p=reply["photo"] as? Object ?? [:]
-                self.values=reply["resolved"] as? [String:Double] ?? [:]
-                self.status=d["status"] as? String ?? "manual"
-                self.decision=d["reason"] as? String ?? ""
-                self.shadowTradeoff=self.mode=="current" && offerTestStrips(self.edit,reply)
+                let newValues = reply["resolved"] as? [String:Double] ?? [:]
+                if self.values != newValues { self.values = newValues }
+                let newStatus = d["status"] as? String ?? "manual"
+                if self.status != newStatus { self.status = newStatus }
+                let newDecision = d["reason"] as? String ?? ""
+                if self.decision != newDecision { self.decision = newDecision }
+                let newTradeoff = self.mode=="current" && offerTestStrips(self.edit,reply)
+                if self.shadowTradeoff != newTradeoff { self.shadowTradeoff = newTradeoff }
                 let kind=scene["subject_source"] as? String ?? ""
                 if self.scalePoint == nil {
                     let face = (scene["faces"] as? [[Double]])?.first
@@ -2062,20 +2167,26 @@ struct Inspection {
                         self.placeScale(CGPoint(x: box.midX, y: box.midY))
                     } else { self.placeScale(CGPoint(x: 0.5, y: 0.5)) }
                 }
-                self.subjectText=["user":"Your selection","face":"Face evidence","scene":"Whole scene"][kind] ?? ""
+                let newSubjectText = ["user":"Your selection","face":"Face evidence","scene":"Whole scene"][kind] ?? ""
+                if self.subjectText != newSubjectText { self.subjectText = newSubjectText }
                 let raw=p["latitude"] as? String=="raw"
                 if raw, self.edit.rawExposure == .camera, !self.edit.autoExposure,
                    let version = p["raw_profile_version"] as? Int, let ev = p["anchor_ev"] as? Double {
                     self.cameraReading = (version, ev, p["camera_curve"] as? Bool == true)
                 }
-                self.isRaw=raw
+                if self.isRaw != raw { self.isRaw = raw }
                 let latitude=raw ? "RAW":"SDR · limited latitude"
-                self.meta="\(Int(self.nativeSize.width)) × \(Int(self.nativeSize.height))    \(latitude)"
+                let newMeta = "\(Int(self.nativeSize.width)) × \(Int(self.nativeSize.height))    \(latitude)"
+                if self.meta != newMeta { self.meta = newMeta }
                 let backends = reply["preview_backends"] as? [String] ?? ["reference"]
                 let label = backends.map { ["cpu":"CPU", "metal":"Metal", "reference":"Reference"][$0] ?? $0 }
                     .joined(separator: " + ")
                 self.info = String(format: "%@ · %.0f ms", label, (reply["seconds"] as? Double ?? 0)*1000)
             }
-        }catch {self.error=error.localizedDescription}
+        } catch is CancellationError {
+            return
+        } catch {
+            self.error = error.localizedDescription
+        }
     }
 }

@@ -91,6 +91,9 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
+private val KNURL_COS_72 = FloatArray(72) { i -> cos((i.toDouble() / 72.0) * PI * 2.0).toFloat() }
+private val KNURL_SIN_72 = FloatArray(72) { i -> sin((i.toDouble() / 72.0) * PI * 2.0).toFloat() }
+
 /**
  * Physical optical craft machined filter ring:
  * - Satin black anodized aluminum barrel with conic anisotropic sheen
@@ -272,20 +275,23 @@ fun MachinedFilterRing(
             style = Stroke(width = bezel),
         )
 
-        // 72 radial micro-knurling ticks along outer anodized shoulder
-        val ticks = if (side >= 70f) 72 else (side * 1.05f).roundToInt().coerceIn(36, 72)
+        // 72 radial micro-knurling ticks along outer anodized shoulder (step 2 on compact rings)
+        val step = if (side >= 70f) 1 else 2
         val kIn = midRadius + bezel * 0.02f
         val kOut = radius - 0.7f
-        for (i in 0 until ticks) {
-            val a = (i.toDouble() / ticks) * PI * 2.0
-            val ca = cos(a).toFloat()
-            val sa = sin(a).toFloat()
+        var idx = 0
+        var tickNum = 0
+        while (idx < 72) {
+            val ca = KNURL_COS_72[idx]
+            val sa = KNURL_SIN_72[idx]
             drawLine(
-                color = if (i % 2 == 0) Color.Black.copy(alpha = 0.50f) else Color.White.copy(alpha = 0.12f),
+                color = if (tickNum % 2 == 0) Color.Black.copy(alpha = 0.50f) else Color.White.copy(alpha = 0.12f),
                 start = Offset(center.x + ca * kIn, center.y + sa * kIn),
                 end = Offset(center.x + ca * kOut, center.y + sa * kOut),
                 strokeWidth = 0.8f,
             )
+            idx += step
+            tickNum++
         }
 
         // Outer machined chamfer catchlight
