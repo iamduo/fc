@@ -243,12 +243,13 @@ internal fun DevelopmentAxes(
                 ) {
                     if (adjusted != null) AdjustmentMark()
                     if (!stock.slide) {
-                        Text("OUTPUT ·", color = palette.ink2, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+                        Text("Output ·", color = palette.ink2, fontSize = 12.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.sp)
                     }
                     Text(
                         if (stock.slide) "Calibration" else output,
                         color = palette.ink,
-                        fontSize = 11.sp,
+                        fontSize = 12.sp,
+                        letterSpacing = 0.sp,
                         fontWeight = FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -308,8 +309,9 @@ internal fun DevelopmentAxes(
             ) {
                 Text(
                     stock.controlTitle(control, edit),
-                    fontSize = 10.5.sp,
-                    lineHeight = 13.sp,
+                    fontSize = 12.sp,
+                    letterSpacing = 0.sp,
+                    lineHeight = 16.sp,
                     fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
                     color = if (active) palette.ink else palette.ink2,
                     maxLines = 1,
@@ -373,9 +375,10 @@ internal fun DeckSelector(
             }
             Text(
                 subtitle,
-                fontSize = 9.5.sp,
-                fontFamily = FontFamily.Monospace,
-                letterSpacing = 0.5.sp,
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                fontWeight = FontWeight.Medium,
+                letterSpacing = 0.sp,
                 color = if (diverged) palette.signal else palette.ink2,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

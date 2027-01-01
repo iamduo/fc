@@ -773,7 +773,11 @@ extension Edit {
         audition = nil
         editingStage = stage
         if !stageControls.contains(axis) {
-            axis = stage == .output && stock.paper ? lastOutputControl : .exposure
+            if stage == .output && stock.hasPaper {
+                axis = stageControls.contains(lastOutputControl) ? lastOutputControl : .paper
+            } else {
+                axis = .exposure
+            }
         }
     }
     func chooseOutput(_ code: NegativeOutputCode) {
@@ -1292,7 +1296,7 @@ extension Edit {
     func activate(_ newAxis: Control) {
         guard stock.controls.contains(newAxis) else { return }
         audition = nil
-        if stock.paper && newAxis != .exposure {
+        if stock.hasPaper && newAxis != .exposure {
             editingStage = .output
             lastOutputControl = newAxis
         } else {

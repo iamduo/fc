@@ -114,7 +114,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 enum class ActiveSheet {
-    NONE, STOCK_FINISH, FILM_SETTINGS, STOCK_LAB, LAB_TECH, TEST_STRIPS, CROP, EXPORT, FILTER_DATA
+    NONE, STOCK_FINISH, FILM_SETTINGS, STOCK_LAB, LAB_TECH, TEST_STRIPS, CROP, EXPORT, FILTER_DATA, SPECTRUM, EXPOSURE_CURVE
 }
 
 @Composable
@@ -228,17 +228,17 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
     val stockSpec = remember(stock, edit, roll) {
         buildString {
             if (stock.id == "neutral") {
-                append("sRGB · LINEAR")
+                append("sRGB · Linear")
             } else if (stock.id == "natural") {
-                append("NATURAL · 2D CHROMA")
+                append("Natural · 2D chroma")
             } else {
-                append(stock.family.uppercase())
-                append(" · ${edit.finish.gateMm.toInt()}MM")
-                if (edit.virtual == null && stock.underReview) append(" · REVIEW")
+                append(stock.family)
+                append(" · ${edit.finish.gateMm.toInt()} mm")
+                if (edit.virtual == null && stock.underReview) append(" · Under review")
             }
             edit.lens?.let { append(" · ${it.code}") }
-            if (edit.oneLight) append(" · 1L")
-            stock.outputBadge(edit.paper, catalog)?.let { append(" · ${it.uppercase()}") }
+            if (edit.oneLight) append(" · One-light")
+            stock.outputBadge(edit.paper, catalog)?.let { append(" · $it") }
         }
     }
 
@@ -771,11 +771,12 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
                             .padding(horizontal = inset, vertical = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        // Hero readout + Circular OpticalReticle
+                        val showCurve = stage == EditingStage.DEVELOP && axis == Control.EXPOSURE && !stock.isDigital
+                        val showBalance = stage == EditingStage.OUTPUT && stock.paper
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 OpticalSectionHeader("01", stock.controlTitle(axis, edit))
@@ -787,14 +788,16 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
                                     }
                                 }
                             }
-
-                            Spacer(Modifier.width(12.dp))
-
-                            // Live OpticalReticle: H&D / E-6 Reversal in Develop, interactive 2D Color Head in Output!
-                            val reticleMode = if (stage == EditingStage.OUTPUT && stock.paper) {
+                            if (showCurve) {
+                                Column(Modifier.align(Alignment.Top)) {
+                                    Spacer(Modifier.height(18.dp))
+                                    OpticalRailAction("Exposure curve") { sheet = ActiveSheet.EXPOSURE_CURVE }
+                                }
+                            }
+                            if (showBalance) {
                                 val liveW = colorHeadPreview?.first ?: edit.offset(Control.WARMTH)
                                 val liveT = colorHeadPreview?.second ?: edit.offset(Control.TINT)
-                                ReticleMode.ColorHead(
+                                val balance = ReticleMode.ColorHead(
                                     warmth = liveW,
                                     tint = liveT,
                                     maxWarmth = Control.WARMTH.limit,
@@ -813,19 +816,21 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
                                         }
                                     },
                                 )
-                            } else {
-                                ReticleMode.Sensitometer(
-                                    value = displayVal,
-                                    minVal = -axis.limit,
-                                    maxVal = axis.limit,
-                                    isSlide = stock.slide,
-                                    profile = stock.baseline,
-                                )
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text(
+                                        "Color balance",
+                                        color = palette.ink2,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        letterSpacing = 0.sp,
+                                    )
+                                    OpticalReticle(
+                                        mode = balance,
+                                        size = if (isWideRail) 100.dp else 88.dp,
+                                        showScale = false,
+                                    )
+                                }
                             }
-                            OpticalReticle(
-                                mode = reticleMode,
-                                size = if (isWideRail) 120.dp else 96.dp,
-                            )
                         }
                         if (availableControls.size > 1) axes()
 
@@ -1070,14 +1075,28 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
                             .padding(horizontal = inset, vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        OpticalSectionHeader(
-                            index = "02",
-                            title = "Emulsion & optics",
-                            trailing = if (stock.axes != null) "STOCK LAB ↗" else "STOCKS ↗",
-                            onTrailingClick = {
-                                sheet = if (stock.axes != null) ActiveSheet.STOCK_LAB else ActiveSheet.STOCK_FINISH
-                            },
-                        )
+                        BoxWithConstraints(Modifier.fillMaxWidth()) {
+                            val wrapActions = !stock.isDigital && maxWidth < 312.dp * LocalDensity.current.fontScale
+                            Column {
+                                if (wrapActions) OpticalSectionHeader("02", "Emulsion & optics")
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                                ) {
+                                    if (!wrapActions) {
+                                        OpticalSectionHeader("02", "Emulsion & optics", modifier = Modifier.weight(1f))
+                                    }
+                                    if (!stock.isDigital) {
+                                        OpticalRailAction("Spectrum") { sheet = ActiveSheet.SPECTRUM }
+                                    }
+                                    if (wrapActions) Spacer(Modifier.weight(1f))
+                                    OpticalRailAction(if (stock.axes != null) "Stock Lab ↗" else "Stocks ↗") {
+                                        sheet = if (stock.axes != null) ActiveSheet.STOCK_LAB else ActiveSheet.STOCK_FINISH
+                                    }
+                                }
+                            }
+                        }
 
                         // Stock and output
                         Row(
@@ -1085,10 +1104,6 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            ArchivalRebateBadge(
-                                stock = stock,
-                                modifier = Modifier.clickable { sheet = ActiveSheet.STOCK_FINISH },
-                            )
                             if (stage == EditingStage.OUTPUT && stock.paper) {
                                 OutputPicker(
                                     stock = stock,
@@ -1101,6 +1116,10 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
                                         scanning = true
                                     },
                                 )
+                                ArchivalRebateBadge(
+                                    stock = stock,
+                                    modifier = Modifier.clickable { sheet = ActiveSheet.STOCK_FINISH },
+                                )
                             } else {
                                 Row(
                                     modifier = Modifier.weight(1f)
@@ -1112,8 +1131,8 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
                                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                         Text(
                                             text = edit.stockName(catalog),
-                                            fontSize = 17.sp,
-                                            lineHeight = 20.sp,
+                                            fontSize = 19.sp,
+                                            lineHeight = 22.sp,
                                             fontWeight = FontWeight.Medium,
                                             letterSpacing = (-0.35).sp,
                                             color = palette.ink,
@@ -1122,15 +1141,16 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
                                         )
                                         Text(
                                             text = stockSpec,
-                                            fontSize = 10.sp,
-                                            lineHeight = 14.sp,
-                                            fontFamily = FontFamily.Monospace,
-                                            letterSpacing = 0.4.sp,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            lineHeight = 16.sp,
+                                            letterSpacing = 0.sp,
                                             color = if (diverged) palette.signal else palette.ink2,
                                             maxLines = 2,
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                     }
+                                    ArchivalRebateBadge(stock)
                                     Icon(Icons.Default.KeyboardArrowDown, null, tint = palette.ink2, modifier = Modifier.size(16.dp))
                                 }
                             }
@@ -1140,12 +1160,6 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
                             FilmGateSelector(edit.finish.gateMm) { mm ->
                                 vm.updateEdit(frame) { it.copy(finish = it.finish.copy(gateMm = mm)) }
                             }
-                            SpectralSensitivityCard(
-                                stock = stock,
-                                mountedFilter = if (stock.isBW) null else edit.lens,
-                                mountedBWFilter = if (stock.isBW) edit.bwFilter else null,
-                            )
-
                             if (stock.isBW) {
                                 BWWrattenBayInline(
                                     mounted = edit.bwFilter,
@@ -1163,7 +1177,7 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
                                 )
                             }
 
-                            // Compact Grain / Halation / Diffusion hairline bars -> tap opens Film Settings
+                            // Tap any of the finish meters to open Film Settings.
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -1172,9 +1186,9 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                FinishMeterBar("GRAIN", edit.finish.grain, Modifier.weight(1f))
-                                FinishMeterBar("HALATION", edit.finish.halation, Modifier.weight(1f))
-                                FinishMeterBar("DIFFUSION", edit.finish.diffusion, Modifier.weight(1f))
+                                FinishMeterBar("Grain", edit.finish.grain, Modifier.weight(1f))
+                                FinishMeterBar("Halation", edit.finish.halation, Modifier.weight(1f))
+                                FinishMeterBar("Diffusion", edit.finish.diffusion, Modifier.weight(1f))
                             }
                         }
                     }
@@ -1476,6 +1490,12 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
             },
             onDismiss = { sheet = ActiveSheet.NONE },
         )
+        ActiveSheet.EXPOSURE_CURVE -> ExposureCurveSheet(stock, edit.stockName(catalog), displayVal) {
+            sheet = ActiveSheet.NONE
+        }
+        ActiveSheet.SPECTRUM -> SpectrumSheet(stock, edit.stockName(catalog), edit) {
+            sheet = ActiveSheet.NONE
+        }
         ActiveSheet.FILTER_DATA -> FilterDataSheetModal(
             initialFilter = filterDataFocus,
             mounted = edit.lens,
@@ -1527,19 +1547,21 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
 private fun FinishMeterBar(label: String, value: Double, modifier: Modifier = Modifier) {
     val palette = LocalOpticalPalette.current
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(label, fontSize = 8.sp, fontFamily = FontFamily.Monospace, letterSpacing = 0.7.sp, color = palette.ink2)
-            Text(
-                String.format(Locale.US, "%.2f×", value),
-                fontSize = 8.5.sp,
-                fontFamily = FontFamily.Monospace,
-                color = if (abs(value - 1.0) > 0.02) palette.signal else palette.ink,
-            )
-        }
+        Text(
+            text = label,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            lineHeight = 16.sp,
+            letterSpacing = 0.sp,
+            color = palette.ink2,
+        )
+        Text(
+            text = String.format(Locale.US, "%.2f×", value),
+            fontSize = 11.sp,
+            lineHeight = 14.sp,
+            fontFamily = FontFamily.Monospace,
+            color = if (abs(value - 1.0) > 0.02) palette.signal else palette.ink,
+        )
         Box(
             modifier = Modifier
                 .fillMaxWidth()

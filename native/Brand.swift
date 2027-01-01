@@ -405,8 +405,13 @@ struct VernierTape: View {
                                 let nearCenter = abs(v - value) < step * 0.12
                                 let text = Text(label(v))
                                     .font(.system(size: fontSize, weight: nearCenter ? .semibold : .regular, design: .monospaced).monospacedDigit())
-                                    .foregroundStyle((nearCenter ? p.ink : p.inkSecondary).opacity(fade))
-                                ctx.draw(text, at: CGPoint(x: x, y: labelY))
+                                    .foregroundStyle(nearCenter ? p.ink : p.inkSecondary)
+                                let label = ctx.resolve(text)
+                                let halfWidth = label.measure(in: size).width / 2
+                                // Fade the whole number before any digit crosses the tape edge.
+                                var ink = ctx
+                                ink.opacity *= Double(min(1, max(0, (edgeDist - halfWidth) / 16)))
+                                ink.draw(label, at: CGPoint(x: x, y: labelY))
                             }
                         }
                     }
@@ -555,6 +560,7 @@ struct CalibratedScale: View {
     var gradient: Gradient? = nil
     var height: CGFloat = 34
     var focused: Bool = true
+    var compactMarks = false
     let onPreview: (Double) -> Void
     let onCommit: () -> Void
     var onCancel: () -> Void = {}
@@ -601,10 +607,15 @@ struct CalibratedScale: View {
                     let x = pad + length * t
                     let major = i.isMultiple(of: minorPerMajor)
                     let mid = !major && minorPerMajor.isMultiple(of: 2) && i.isMultiple(of: minorPerMajor / 2)
-                    let h: CGFloat = major ? 13 : (mid ? 9 : 5.5)
+                    let h: CGFloat = compactMarks ? (major ? 9 : 4) : (major ? 13 : (mid ? 9 : 5.5))
                     let activeFill = gradient == nil && t >= min(norm(defaultValue), norm(value)) - 1e-4 && t <= max(norm(defaultValue), norm(value)) + 1e-4
                     ctx.fill(Path(CGRect(x: x - 0.5, y: midY - h / 2, width: 1, height: h)),
                              with: .color(p.ink.opacity(activeFill ? 0.85 : (major ? 0.44 : 0.24))))
+                }
+                if compactMarks {
+                    let mark = CGRect(x: curX - 1.25, y: midY - 7, width: 2.5, height: 14)
+                    ctx.fill(Path(mark), with: .color(focused ? p.signal : p.ink))
+                    return
                 }
                 // Subtle dot marking the default baseline.
                 ctx.fill(Path(ellipseIn: CGRect(x: defX - 1.5, y: size.height - 4.5, width: 3, height: 3)),
@@ -638,28 +649,31 @@ struct CalibratedScale: View {
             )
             .onChange(of: dragging) { _, active in if !active { onCancel() } }
             #if os(macOS)
-            .background(
-                ScrollWheelCatcher(
-                    onBegin: { cursor.value = value; cursor.remainder = 0 },
-                    onDelta: { px, fine in
-                        let current = cursor.value ?? value
-                        let delta = Double(px / length) * span * (fine ? 0.25 : 0.65)
-                        let raw = current + cursor.remainder + delta
-                        let next = snap(raw, fine: fine)
-                        cursor.remainder = raw - next
-                        cursor.value = next
-                        if abs(next - current) > 1e-8 {
-                            if abs(next - defaultValue) < 1e-6 { FilmIdentity.detentHaptic(reduceMotion: reduceMotion) }
-                            onPreview(next)
+            .background {
+                // Compact scales live in a scrolling rail. Leave the wheel to that scroll view.
+                if !compactMarks {
+                    ScrollWheelCatcher(
+                        onBegin: { cursor.value = value; cursor.remainder = 0 },
+                        onDelta: { px, fine in
+                            let current = cursor.value ?? value
+                            let delta = Double(px / length) * span * (fine ? 0.25 : 0.65)
+                            let raw = current + cursor.remainder + delta
+                            let next = snap(raw, fine: fine)
+                            cursor.remainder = raw - next
+                            cursor.value = next
+                            if abs(next - current) > 1e-8 {
+                                if abs(next - defaultValue) < 1e-6 { FilmIdentity.detentHaptic(reduceMotion: reduceMotion) }
+                                onPreview(next)
+                            }
+                        },
+                        onEnd: {
+                            cursor.value = nil
+                            cursor.remainder = 0
+                            onCommit()
                         }
-                    },
-                    onEnd: {
-                        cursor.value = nil
-                        cursor.remainder = 0
-                        onCommit()
-                    }
-                )
-            )
+                    )
+                }
+            }
             #endif
         }
         .frame(height: height)

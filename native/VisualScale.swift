@@ -34,7 +34,7 @@ enum Adjustment: String, CaseIterable {
     }
     var maxCenter: Double { round2(bound - 2 * step) }
     var unit: String { self == .film || self == .paper ? " EV" : "" }
-    func available(_ edit: Edit) -> Bool { self != .paper || edit.material == "negative" }
+    func available(_ edit: Edit) -> Bool { self != .paper || edit.material == "negative" || edit.material == "bw" }
     func read(_ edit: Edit) -> Double { edit.manual[rawValue] ?? 0 }
     func round2(_ value: Double) -> Double { (value * 100).rounded() / 100 }
     func domain(at value: Double) -> ClosedRange<Double> { min(-bound, value)...max(bound, value) }
@@ -147,7 +147,7 @@ struct ScaleRequest: Equatable {
     func key(_ m: Studio) -> ScaleRequest {
         let controls = m.stageControls
         let remembered = outputSelection?.document == m.document ? outputSelection?.axis : nil
-        let fallback = controls.contains(.paper) ? (remembered ?? .paper) : (controls.first ?? .film)
+        let fallback = remembered.flatMap { controls.contains(.paper) && controls.contains($0) ? $0 : nil } ?? controls.first ?? .film
         let axis = controls.contains(selected) ? selected : fallback
         let value = axis.read(m.edit)
         let stored = centersDocument == m.document ? centers[axis] : nil

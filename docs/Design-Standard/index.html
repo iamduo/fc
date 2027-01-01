@@ -594,6 +594,17 @@
   .ledger-cell:last-child { border-right: 0; padding-right: 0; }
   .wb-label { font: 600 10px var(--font-mono); letter-spacing: 0.09em; }
   .wb-label span { color: var(--signal); }
+  .wb-link { font: 500 12px var(--font-sans); color: var(--ink-2); min-height: 28px; }
+  .wb-link:hover { color: var(--ink); }
+  .wb-plot { background: var(--photo-well); color: #A0A0A6; padding: 14px; width: min(324px, 92vw); border-radius: 8px; border: 1px solid rgba(255,255,255,0.14); }
+  .wb-plot::backdrop { background: rgba(0,0,0,0.24); }
+  .wb-samples { display: flex; justify-content: space-around; }
+  .wb-samples button { display: grid; justify-items: center; gap: 5px; flex: 1; font: 11px var(--font-mono); color: var(--ink-2); }
+  .wb-samples i { display: block; width: 32px; height: 32px; border: 1px solid var(--ink-3); border-radius: 50%; background: var(--tint) content-box; padding: 2px; position: relative; }
+  .wb-samples button[aria-pressed="true"] { color: var(--ink); font-weight: 600; }
+  .wb-samples button[aria-pressed="true"] i::after { content: ""; position: absolute; top: -1px; left: 14px; width: 2px; height: 5px; background: var(--signal); }
+  .wb-samples button::after { content: ""; width: 16px; height: 1.5px; }
+  .wb-samples button[aria-pressed="true"]::after { background: currentColor; }
   .wb-gates {
     display: grid; grid-template-columns: repeat(8, 1fr); padding: 2px;
     border-radius: 6px; background: var(--surface); border: 1px solid var(--line);
@@ -604,7 +615,7 @@
   }
   .wb-gates button:hover { color: var(--ink); }
   .wb-gates button[aria-pressed="true"] {
-    color: var(--ink); border-color: var(--line-strong); background: var(--elev); font-weight: 600;
+    color: var(--ink); background: var(--elev); font-weight: 600;
   }
   .wb-gates button[aria-pressed="true"]::after { content: " mm"; font-size: 8px; }
   .spectral-axis { display: grid; grid-template-columns: repeat(20, 1fr); color: #8C8C92; font: 10px var(--font-mono); }
@@ -1224,21 +1235,26 @@
                 <div class="wb-label"><span>01</span> / FILM EXPOSURE</div>
                 <div id="wbRailEv" style="font-size:38px;font-weight:400;font-variant-numeric:tabular-nums;letter-spacing:-0.025em;margin-top:4px">0.00 <span style="font-size:11px;color:var(--ink-2)">EV</span></div>
               </div>
-              <div style="width:62px;height:62px;border-radius:50%;background:var(--reticle-well);border:1px solid rgba(255,255,255,0.16);position:relative;display:grid;place-items:center">
-                <svg width="52" height="52" viewBox="0 0 52 52"><path d="M9 41 C18 40 22 14 43 11" stroke="#5EBDFF" stroke-width="1.6" fill="none"/><path d="M9 42 C20 40 24 16 43 12" stroke="#74E7BF" stroke-width="1.6" fill="none"/><path d="M9 43 C22 41 26 18 43 13" stroke="#FF8660" stroke-width="1.6" fill="none"/><line x1="26" y1="6" x2="26" y2="46" stroke="#E2A13B" stroke-width="1.2" opacity="0.7"/><circle cx="26" cy="26" r="2.6" fill="#E2A13B"/></svg>
+              <button class="wb-link" popovertarget="wbCurve"><svg width="18" height="12" viewBox="0 0 18 12" aria-hidden="true"><path d="M0 12C12 12 6 0 18 0" fill="none" stroke="currentColor" stroke-width="1.4"/></svg> Exposure curve</button>
+              <div id="wbCurve" popover class="wb-plot">
+                <canvas width="304" height="304" style="display:block;width:160px;margin:auto" aria-label="Illustrative exposure curve"></canvas>
+                <p style="font-size:13px;margin:12px 0 0">The dot follows the selected exposure on an illustrative response curve. Select a different frame in the strip to change the setting.</p>
               </div>
             </div>
 
-            <div class="wb-label" style="border-top:1px solid var(--line);padding-top:16px"><span>02</span> / EMULSION &amp; OPTICS</div>
-            <div style="display:flex;gap:12px;align-items:center">
-              <div class="rebate-badge" style="min-width:80px;border-radius:4px">
-                <div class="sprockets"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
-                <div style="padding:4px 0"><div class="mono" style="font-size:8px;color:var(--ink-2)">C-41 · 5500K</div><div style="font-size:22px;font-weight:500">400</div></div>
-                <div class="sprockets"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
-              </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;border-top:1px solid var(--line);padding-top:12px">
+              <div class="wb-label"><span>02</span> / EMULSION &amp; OPTICS</div>
+              <button class="wb-link" popovertarget="wbSpectrumPanel">Spectrum</button>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center">
               <div>
-                <div style="font-size:18px;font-weight:500">Portra 400</div>
-                <div class="mono" style="font-size:10px;color:var(--ink-2)">Portra Endura paper</div>
+                <div style="font-size:19px;font-weight:500">Portra 400</div>
+                <div style="font-size:12px;color:var(--ink-2)">Portra Endura paper</div>
+              </div>
+              <div class="rebate-badge" style="min-width:84px;border-radius:4px;padding:6px">
+                <div class="sprockets"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+                <div style="display:flex;align-items:center;justify-content:space-between;padding:4px 0;font-size:16px;font-weight:500">400 <span class="mono" style="text-align:right;font-size:9px;color:var(--ink-2)">C-41<br>5500K</span></div>
+                <div class="sprockets"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
               </div>
             </div>
             <div class="wb-gates" role="group" aria-label="Film gate in millimeters">
@@ -1251,9 +1267,11 @@
               <button aria-label="120 mm" aria-pressed="false">120</button>
               <button aria-label="200 mm" aria-pressed="false">200</button>
             </div>
-            <div style="padding:10px 12px;background:var(--photo-well);border-radius:7px;color:#A0A0A6">
+            <div style="font-size:12px;color:var(--ink-2)">Optical filters</div>
+            <div class="wb-samples" role="group" aria-label="Optical filters"></div>
+            <div id="wbSpectrumPanel" class="wb-plot" popover>
               <div class="mono" style="display:flex;justify-content:space-between;font-size:9px;letter-spacing:0.09em">SPECTRAL SENSITIVITY <span>81λ</span></div>
-              <canvas id="wbSpectrum" style="display:block;width:100%;height:74px" aria-label="Portra 400 sensitivity illustration, 380 to 780 nm"></canvas>
+              <canvas id="wbSpectrum" style="display:block;width:100%;height:116px" aria-label="Portra 400 sensitivity illustration, 380 to 780 nm"></canvas>
               <div class="spectral-axis">
                 <span style="grid-column:2">400</span><span style="grid-column:7">500</span>
                 <span style="grid-column:12">600</span><span style="grid-column:17">700</span>
@@ -1415,7 +1433,7 @@
       </div>
       <h2>Optical Reticles &amp; Spectral Sensitivity</h2>
       <p class="sublead">
-        All four reticle modes live inside a permanently dark <code>reticleWell</code> with a 36-tick machined bezel and 12-o’clock Rebate Gold chevron. Only <code>Color Head</code> attaches a 2D drag gesture; read-only reticles never capture scroll gestures inside inspector rails.
+        In Develop, open <strong>Exposure curve</strong> to inspect the illustrative response. The ruler stays visible on the rail. Open <strong>Spectrum</strong> for the full wavelength plot. In Output the <strong>Color balance</strong> pad moves horizontally for warmth and vertically for tint. Its two axes need no radial scale.
       </p>
 
       <div class="grid-4">
@@ -1488,7 +1506,7 @@
       </div>
       <h2>Physical Glass &amp; Knurled Bayonet Hardware</h2>
       <p class="sublead">
-        Click any filter in the rail bay to trigger an <code>18°</code> bayonet twist-lock rotation on the machined barrel, ignite the 12-o’clock <strong>Rebate Gold (#E2A13B)</strong> alignment pip, plot its Beer-Lambert spectral transmittance <code>T(λ)</code>, and sweep the skewed optical glass meniscus (<code>LensReveal</code>) across the real Portra 400 specimen photograph.
+        Click any filter in the full mount to trigger an <code>18°</code> bayonet twist-lock rotation on the machined barrel, ignite the 12-o’clock <strong>Rebate Gold (#E2A13B)</strong> alignment pip, plot its Beer-Lambert spectral transmittance <code>T(λ)</code>, and sweep the skewed optical glass meniscus (<code>LensReveal</code>) across the real Portra 400 specimen photograph.
       </p>
 
       <div class="optics-bench">
@@ -1986,6 +2004,7 @@ html[data-theme="lighttable"] { /* D50 Archival Baryta */
     stripTiles.forEach(x => x.classList.toggle('active', x === t));
     wbHeroImg.src = t.dataset.src;
     const manual = Number(t.dataset.ev);
+    drawResponse(document.querySelector('#wbCurve canvas'), manual, false);
     const signedEV = value => (value > 0 ? '+' : '') + value.toFixed(2);
     document.getElementById('wbManual').textContent = signedEV(manual);
     document.getElementById('wbTotal').textContent = signedEV(manual + 0.33) + ' EV';
@@ -2249,19 +2268,24 @@ html[data-theme="lighttable"] { /* D50 Archival Baryta */
   let isSlideCurve = false;
   const sensiCanvas = document.getElementById('sensiCanvas'), sensiSlider = document.getElementById('sensiSlider'), sensiReadout = document.getElementById('sensiReadout'), toggleCurveBtn = document.getElementById('toggleCurveType');
   function drawSensitometer() {
-    const ev = Number(sensiSlider.value) / 10; sensiReadout.textContent = `${ev >= 0 ? '+' : ''}${ev.toFixed(1)} EV`;
-    const ctx = sensiCanvas.getContext('2d'), { cx, cy, r } = drawReticleShell(ctx, 304, isSlideCurve ? 'E-6 D-LOG H' : 'H&D CURVE');
+    const ev = Number(sensiSlider.value) / 10;
+    sensiReadout.textContent = `${ev >= 0 ? '+' : ''}${ev.toFixed(1)} EV`;
+    drawResponse(sensiCanvas, ev, isSlideCurve);
+  }
+  function drawResponse(canvas, ev, isSlideCurve) {
+    const ctx = canvas.getContext('2d'), { cx, cy, r } = drawReticleShell(ctx, 304, isSlideCurve ? 'E-6 D-LOG H' : 'H&D CURVE');
     const x0 = cx - r * 0.72, x1 = cx + r * 0.72, y0 = cy + r * 0.45, y1 = cy - r * 0.52;
-    [{ color: '#5EBDFF', off: -0.05 }, { color: '#74E7BF', off: 0 }, { color: '#FF8660', off: 0.05 }].forEach(ch => {
-      ctx.strokeStyle = ch.color; ctx.lineWidth = 2.2; ctx.beginPath();
-      for (let i = 0; i <= 40; i++) {
-        const t = i / 40, s = 1 / (1 + Math.exp(-(t - 0.5 + ch.off) * 5.2));
-        const x = x0 + t * (x1 - x0), y = isSlideCurve ? (y1 + s * (y0 - y1)) : (y0 - s * (y0 - y1));
-        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-      }
-      ctx.stroke();
-    });
-    const t = (ev + 3) / 6, mx = x0 + t * (x1 - x0), s = 1 / (1 + Math.exp(-(t - 0.5) * 5.2)), my = isSlideCurve ? (y1 + s * (y0 - y1)) : (y0 - s * (y0 - y1));
+    const response = t => {
+      const d = 1 / (1 + Math.exp(-7 * (t - 0.5 - ev * 0.075)));
+      return y0 - (isSlideCurve ? 1 - d : d) * (y0 - y1);
+    };
+    ctx.strokeStyle = '#F3F2EE'; ctx.lineWidth = 2.2; ctx.beginPath();
+    for (let i = 0; i <= 48; i++) {
+      const t = i / 48, x = x0 + t * (x1 - x0);
+      if (i === 0) ctx.moveTo(x, response(t)); else ctx.lineTo(x, response(t));
+    }
+    ctx.stroke();
+    const t = Math.max(0.12, Math.min(0.88, 0.5 + ev / 4.2)), mx = x0 + t * (x1 - x0), my = response(t);
     ctx.strokeStyle = 'rgba(226,161,59,0.55)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(mx, y1 - 8); ctx.lineTo(mx, y0 + 8); ctx.stroke();
     ctx.fillStyle = '#E2A13B'; ctx.beginPath(); ctx.arc(mx, my, 5.5, 0, Math.PI * 2); ctx.fill();
   }
@@ -2348,6 +2372,24 @@ html[data-theme="lighttable"] { /* D50 Archival Baryta */
     { id: '80A', code: '80A', name: '80A Blue Conversion', comp: '+2 stops', mired: '-131 mired', glass: '#6998DD', filterCss: 'hue-rotate(192deg) saturate(0.75) brightness(0.98) sepia(0.22) hue-rotate(168deg) saturate(1.32)', trans: nm => 0.16 + 0.76 * (1 / (1 + Math.exp((nm - 545) / 48))) },
     { id: '82C', code: '82C', name: '82C Cooling', comp: '+⅔ stop', mired: '-45 mired', glass: '#C3D1E5', filterCss: 'saturate(0.96) brightness(1.01) hue-rotate(-6deg)', trans: nm => 0.48 + 0.46 * (1 / (1 + Math.exp((nm - 590) / 65))) }
   ];
+  const samples = document.querySelector('.wb-samples');
+  filters.slice(0, 5).forEach(f => {
+    const button = document.createElement('button');
+    const glass = document.createElement('i');
+    glass.style.setProperty('--tint', f.glass || 'transparent');
+    button.append(glass, f.code);
+    button.setAttribute('aria-pressed', String(!f.glass));
+    button.addEventListener('click', () => {
+      const selected = button.getAttribute('aria-pressed') === 'true' ? filters[0] : f;
+      Array.from(samples.children).forEach((item, i) => item.setAttribute('aria-pressed', String(filters[i] === selected)));
+      wbHeroImg.style.filter = selected.filterCss;
+    });
+    samples.appendChild(button);
+  });
+  const spectralPanel = document.getElementById('wbSpectrumPanel');
+  spectralPanel.addEventListener('toggle', event => {
+    if (event.newState === 'open') drawSpectral(document.getElementById('wbSpectrum'), 'portra');
+  });
   let mountedFilter = filters[2], prevFilter = filters[2], revealProgress = 1, revealAnim = null, bayonetAngle = 0, bayonetAnim = null;
   const heroRingCanvas = document.getElementById('heroRingCanvas');
   const filterBay = document.getElementById('filterBay');
@@ -2638,7 +2680,8 @@ html[data-theme="lighttable"] { /* D50 Archival Baryta */
     drawLoupe();
     drawHorizon();
     drawSpectral();
-    drawSpectral(document.getElementById('wbSpectrum'), 'portra');
+    if (spectralPanel.matches(':popover-open')) drawSpectral(document.getElementById('wbSpectrum'), 'portra');
+    drawResponse(document.querySelector('#wbCurve canvas'), Number(document.querySelector('.wb-strip-tile.active').dataset.ev), false);
     drawHeroRing(0);
     drawReveal();
     drawTransmittance();

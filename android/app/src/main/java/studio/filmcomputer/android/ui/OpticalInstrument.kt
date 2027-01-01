@@ -79,7 +79,6 @@ import studio.filmcomputer.android.core.ScanFinish
 import studio.filmcomputer.android.core.ScanMath
 import studio.filmcomputer.android.core.ScanScopes
 import studio.filmcomputer.android.core.Stock
-import studio.filmcomputer.android.core.StockProfile
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -210,13 +209,33 @@ fun OpticalSectionHeader(
     }
 }
 
+/** Secondary rail actions keep a full touch target without adding a button well. */
+@Composable
+internal fun OpticalRailAction(label: String, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .clickable(role = Role.Button, onClick = onClick)
+            .sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            lineHeight = 16.sp,
+            letterSpacing = 0.sp,
+            color = LocalOpticalPalette.current.ink2,
+        )
+    }
+}
+
 sealed interface ReticleMode {
     data class Sensitometer(
         val value: Double,
         val minVal: Double = -1.5,
         val maxVal: Double = 1.5,
         val isSlide: Boolean = false,
-        val profile: StockProfile? = null,
     ) : ReticleMode
 
     data class ColorHead(
@@ -251,6 +270,7 @@ fun OpticalReticle(
     mode: ReticleMode,
     size: Dp = 128.dp,
     modifier: Modifier = Modifier,
+    showScale: Boolean = true,
 ) {
     val palette = LocalOpticalPalette.current
     val density = LocalDensity.current
@@ -398,48 +418,50 @@ fun OpticalReticle(
             style = Stroke(width = 1.dp.toPx()),
         )
 
-        // 48-tick outer lens-barrel graduation ring (-135° to +135°)
-        val rOut = side * 0.44f
-        for (i in 0..48) {
-            val deg = -135.0 + (i / 48.0) * 270.0 - 90.0
-            val rad = deg * PI / 180.0
-            val major = i % 8 == 0
-            val tickLen = if (major) side * 0.032f else side * 0.015f
-            val ca = cos(rad).toFloat()
-            val sa = sin(rad).toFloat()
-            drawLine(
-                color = when {
-                    i == 24 -> Color.White.copy(alpha = 0.82f)
-                    major -> Color.White.copy(alpha = 0.42f)
-                    else -> Color.White.copy(alpha = 0.15f)
-                },
-                start = Offset(cx + ca * rOut, cy + sa * rOut),
-                end = Offset(cx + ca * (rOut - tickLen), cy + sa * (rOut - tickLen)),
-                strokeWidth = if (major) 1.1.dp.toPx() else 0.7.dp.toPx(),
-            )
-        }
+        if (showScale) {
+            // 48-tick outer lens-barrel graduation ring (-135° to +135°)
+            val rOut = side * 0.44f
+            for (i in 0..48) {
+                val deg = -135.0 + (i / 48.0) * 270.0 - 90.0
+                val rad = deg * PI / 180.0
+                val major = i % 8 == 0
+                val tickLen = if (major) side * 0.032f else side * 0.015f
+                val ca = cos(rad).toFloat()
+                val sa = sin(rad).toFloat()
+                drawLine(
+                    color = when {
+                        i == 24 -> Color.White.copy(alpha = 0.82f)
+                        major -> Color.White.copy(alpha = 0.42f)
+                        else -> Color.White.copy(alpha = 0.15f)
+                    },
+                    start = Offset(cx + ca * rOut, cy + sa * rOut),
+                    end = Offset(cx + ca * (rOut - tickLen), cy + sa * (rOut - tickLen)),
+                    strokeWidth = if (major) 1.1.dp.toPx() else 0.7.dp.toPx(),
+                )
+            }
 
-        // Normalized outer index chevron angle
-        val normIndex = when (mode) {
-            is ReticleMode.Sensitometer -> {
-                val span = (mode.maxVal - mode.minVal).coerceAtLeast(1e-5)
-                ((mode.value - mode.minVal) / span).coerceIn(0.0, 1.0)
+            // Normalized outer index chevron angle
+            val normIndex = when (mode) {
+                is ReticleMode.Sensitometer -> {
+                    val span = (mode.maxVal - mode.minVal).coerceAtLeast(1e-5)
+                    ((mode.value - mode.minVal) / span).coerceIn(0.0, 1.0)
+                }
+                is ReticleMode.ColorHead -> ((mode.warmth / mode.maxWarmth + 1.0) * 0.5).coerceIn(0.0, 1.0)
+                is ReticleMode.ToneLoupe -> ((mode.finish.exposure + 2.0) / 4.0).coerceIn(0.0, 1.0)
+                is ReticleMode.HorizonLevel -> ((mode.angleDeg / mode.maxDeg + 1.0) * 0.5).coerceIn(0.0, 1.0)
             }
-            is ReticleMode.ColorHead -> ((mode.warmth / mode.maxWarmth + 1.0) * 0.5).coerceIn(0.0, 1.0)
-            is ReticleMode.ToneLoupe -> ((mode.finish.exposure + 2.0) / 4.0).coerceIn(0.0, 1.0)
-            is ReticleMode.HorizonLevel -> ((mode.angleDeg / mode.maxDeg + 1.0) * 0.5).coerceIn(0.0, 1.0)
-        }
-        val chevronDeg = (-135.0 + normIndex * 270.0).toFloat()
-        rotate(degrees = chevronDeg, pivot = center) {
-            val chevHalf = side * 0.017f
-            val chevDepth = side * 0.042f
-            val p = Path().apply {
-                moveTo(cx - chevHalf, cy - rOut)
-                lineTo(cx + chevHalf, cy - rOut)
-                lineTo(cx, cy - rOut + chevDepth)
-                close()
+            val chevronDeg = (-135.0 + normIndex * 270.0).toFloat()
+            rotate(degrees = chevronDeg, pivot = center) {
+                val chevHalf = side * 0.017f
+                val chevDepth = side * 0.042f
+                val p = Path().apply {
+                    moveTo(cx - chevHalf, cy - rOut)
+                    lineTo(cx + chevHalf, cy - rOut)
+                    lineTo(cx, cy - rOut + chevDepth)
+                    close()
+                }
+                drawPath(p, color = signal)
             }
-            drawPath(p, color = signal)
         }
 
         // Inner circular glass aperture
@@ -462,33 +484,30 @@ fun OpticalReticle(
                     val x1 = cx + innerR * 0.78f
                     val y0 = cy + innerR * 0.50f
                     val y1 = cy - innerR * 0.62f
-                    val shift = (mode.value / 6.0).coerceIn(-0.45, 0.45)
-
-                    val channelSpecs = listOf(
-                        Triple(Color(0xC05EBDFF), -0.045, 6.6),
-                        Triple(Color(0xC074E7BF), 0.0, 7.0),
-                        Triple(Color(0xD2FF8A66), 0.045, 7.4),
-                    )
-                    channelSpecs.forEach { (col, off, slope) ->
-                        val path = Path()
-                        for (i in 0..40) {
-                            val t = i / 40.0
-                            val rawD = 1.0 / (1.0 + exp(-slope * (t - 0.5 + off - shift * 0.45)))
-                            // E-6 reversal slides invert D-Log H density vs exposure!
-                            val d = if (mode.isSlide) 1.0 - rawD else rawD
-                            val px = x0 + (t * (x1 - x0)).toFloat()
-                            val py = y0 - (d * (y0 - y1)).toFloat()
-                            if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
-                        }
-                        drawPath(path, color = col, style = Stroke(width = 1.35.dp.toPx()))
+                    // An illustrative density response, independent of the stock calibration.
+                    fun densityAt(x: Double): Float {
+                        val density = (1.0 / (1.0 + exp(-7.0 * (x - 0.5)))).toFloat()
+                        return if (mode.isSlide) 1f - density else density
                     }
-
-                    // Live middle-gray placement crosshair & Rebate Gold dot
-                    val u = (0.5 + mode.value / 4.2).coerceIn(0.14, 0.86)
-                    val rawD = 1.0 / (1.0 + exp(-7.0 * (u - 0.5 - shift * 0.45)))
-                    val d = if (mode.isSlide) 1.0 - rawD else rawD
+                    for (i in 1..3) {
+                        val x = x0 + (x1 - x0) * i / 4f
+                        val y = y0 + (y1 - y0) * i / 4f
+                        drawLine(Color.White.copy(0.08f), Offset(x, y0), Offset(x, y1), 0.75.dp.toPx())
+                        drawLine(Color.White.copy(0.08f), Offset(x0, y), Offset(x1, y), 0.75.dp.toPx())
+                    }
+                    val path = Path()
+                    for (i in 0..64) {
+                        val t = i / 64.0
+                        val px = x0 + (t * (x1 - x0)).toFloat()
+                        val py = y0 - densityAt(t) * (y0 - y1)
+                        if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
+                    }
+                    drawPath(path, color = Color.White.copy(0.88f), style = Stroke(width = 1.5.dp.toPx()))
+                    val span = (mode.maxVal - mode.minVal).coerceAtLeast(1e-5)
+                    val u = ((mode.value - mode.minVal) / span).coerceIn(0.0, 1.0)
+                    val d = densityAt(u)
                     val mx = x0 + (u * (x1 - x0)).toFloat()
-                    val my = y0 - (d * (y0 - y1)).toFloat()
+                    val my = y0 - d * (y0 - y1)
 
                     drawLine(
                         color = signal.copy(alpha = 0.48f),
@@ -496,10 +515,10 @@ fun OpticalReticle(
                         end = Offset(mx, cy + innerR),
                         strokeWidth = 0.9.dp.toPx(),
                     )
-                    drawCircle(color = signal, radius = 3.2.dp.toPx(), center = Offset(mx, my))
+                    drawCircle(color = signal, radius = 4.dp.toPx(), center = Offset(mx, my))
                     drawCircle(
-                        color = Color.White,
-                        radius = 6.2.dp.toPx(),
+                        color = palette.well,
+                        radius = 4.5.dp.toPx(),
                         center = Offset(mx, my),
                         style = Stroke(width = 1.dp.toPx()),
                     )
@@ -705,63 +724,76 @@ fun ArchivalRebateBadge(
 ) {
     val palette = LocalOpticalPalette.current
     val meta = remember(stock.id, palette.mode) { stockRebateMeta(stock, palette) }
-    val shape = RoundedCornerShape(if (compact) 6.dp else 7.dp)
+    val shape = RoundedCornerShape(4.dp)
 
     Column(
         modifier = modifier
             .width(if (compact) 62.dp else 84.dp)
+            .heightIn(min = 48.dp)
             .clip(shape)
             .background(if (highlighted) palette.elev else palette.surface)
             .border(
-                width = if (highlighted) 1.2.dp else 1.dp,
-                color = if (highlighted) palette.signal else palette.lineStrong,
+                width = if (highlighted) 1.25.dp else 0.75.dp,
+                color = if (highlighted) palette.signal else palette.line,
                 shape = shape,
             )
-            .padding(horizontal = if (compact) 5.dp else 7.dp, vertical = if (compact) 4.dp else 6.dp),
+            .padding(horizontal = 6.dp, vertical = 4.dp),
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
-        SprocketRow(if (highlighted) palette.signal.copy(alpha = 0.72f) else palette.lineStrong, count = if (compact) 4 else 5)
-        Column(modifier = Modifier.padding(vertical = if (compact) 2.5.dp else 4.dp)) {
+        val sprocket = if (highlighted) palette.signal.copy(alpha = 0.72f) else palette.lineStrong
+        val count = if (compact) 4 else 8
+        SprocketRow(sprocket, count)
+        val speed: @Composable () -> Unit = {
+            Text(
+                text = meta.speed,
+                fontSize = when {
+                    compact -> 12.sp
+                    meta.speed.length > 3 -> 13.sp
+                    else -> 16.sp
+                },
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Medium,
+                letterSpacing = 0.sp,
+                lineHeight = if (compact) 15.sp else 18.sp,
+                color = palette.ink,
+                maxLines = 1,
+            )
+        }
+        val chemistry: @Composable () -> Unit = {
+            Text(
+                text = meta.chemistry,
+                fontSize = 8.sp,
+                lineHeight = 11.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Medium,
+                color = if (highlighted) palette.signal else palette.ink2,
+                maxLines = 1,
+            )
+        }
+        if (compact) {
+            chemistry()
+            speed()
+        } else {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = meta.chemistry,
-                    fontSize = if (compact) 6.5.sp else 7.5.sp,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Medium,
-                    color = if (highlighted) palette.signal else palette.ink2,
-                    maxLines = 1,
-                )
-                if (!compact) {
+                speed()
+                Column(horizontalAlignment = Alignment.End) {
+                    chemistry()
                     Text(
                         text = meta.illuminant,
-                        fontSize = 7.5.sp,
+                        fontSize = 8.sp,
+                        lineHeight = 11.sp,
                         fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.Medium,
                         color = palette.ink2,
                         maxLines = 1,
                     )
                 }
             }
-            Text(
-                text = meta.speed,
-                fontSize = when {
-                    compact && meta.speed.length >= 4 -> 13.sp
-                    compact -> 16.sp
-                    meta.speed.length >= 4 -> 19.sp
-                    else -> 23.sp
-                },
-                fontWeight = FontWeight.Medium,
-                letterSpacing = (-0.7).sp,
-                lineHeight = if (compact) 17.sp else 24.sp,
-                color = palette.ink,
-                maxLines = 1,
-            )
         }
-        SprocketRow(if (highlighted) palette.signal.copy(alpha = 0.72f) else palette.lineStrong, count = if (compact) 4 else 5)
+        SprocketRow(sprocket, count)
     }
 }
 
@@ -873,7 +905,7 @@ fun SpectralSensitivityCard(
             if (filterTag != null) Text(filterTag, style = caption, color = palette.wellSignal)
             Text("81λ", style = caption)
         }
-        Canvas(modifier = Modifier.fillMaxWidth().height(64.dp)) {
+        Canvas(modifier = Modifier.fillMaxWidth().height(148.dp)) {
             val w = size.width
             val h = size.height - labels.values.first().size.height - 4.dp.toPx()
             val rule = 0.5.dp.toPx()
@@ -1385,7 +1417,7 @@ fun OpticalSegmentedBar(
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
-    uppercase: Boolean = true,
+    unit: String? = null,
 ) {
     val palette = LocalOpticalPalette.current
     val shape = RoundedCornerShape(6.dp)
@@ -1402,7 +1434,10 @@ fun OpticalSegmentedBar(
                     .heightIn(min = 48.dp)
                     .clip(shape)
                     .clickable(role = Role.RadioButton) { onSelect(idx) }
-                    .semantics { selected = active }
+                    .semantics {
+                        selected = active
+                        if (unit != null) contentDescription = "$label $unit"
+                    }
                     .padding(2.dp)
                     .then(
                         if (active) Modifier.background(palette.elev, segment).border(0.75.dp, palette.lineStrong, segment)
@@ -1411,11 +1446,15 @@ fun OpticalSegmentedBar(
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text = if (uppercase) label.uppercase() else label,
-                    fontSize = if (uppercase) 9.sp else 10.sp,
+                    text = when {
+                        unit == null -> label.uppercase()
+                        active -> "$label $unit"
+                        else -> label
+                    },
+                    fontSize = if (unit == null) 9.sp else 10.sp,
                     fontFamily = FontFamily.Monospace,
                     fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                    letterSpacing = if (uppercase) 0.7.sp else 0.sp,
+                    letterSpacing = if (unit == null) 0.7.sp else 0.sp,
                     color = if (active) palette.ink else palette.ink2,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -1437,8 +1476,8 @@ internal fun FilmGateSelector(gateMm: Double, onSelect: (Double) -> Unit) {
             gates.chunked(columns).forEachIndexed { row, choices ->
                 if (row > 0) Box(Modifier.fillMaxWidth().height(0.5.dp).background(palette.line))
                 OpticalSegmentedBar(
-                    labels = choices.map { "$it mm" },
-                    uppercase = false,
+                    labels = choices.map { it.toString() },
+                    unit = "mm",
                     selectedIndex = choices.indexOfFirst { abs(gateMm - it) < 0.1 },
                     onSelect = { onSelect(choices[it].toDouble()) },
                 )

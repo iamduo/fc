@@ -3027,6 +3027,28 @@ import XCTest
         XCTAssertEqual(ScanDeck.resolveFadeGlow(from: entry, onto: changed, fade: 0, glow: 0), expected)
     }
 
+    func testBlackAndWhitePrintControl() async throws {
+        let frame = try await fixture()
+        let session = Session(frame, savedData: nil)
+        let negative = try XCTUnwrap(frame.stocks.firstIndex { $0.id == "negative" })
+        let bw = try XCTUnwrap(frame.stocks.firstIndex { $0.isBW })
+        session.update { $0.selectStock(negative) }
+        session.activate(.tint)
+        session.update {
+            $0.selectStock(bw)
+            $0.manual = [.exposure: 0.75]
+        }
+        session.selectStage(.output)
+        XCTAssertEqual(session.axis, .paper)
+        session.activate(.paper)
+        XCTAssertEqual(session.editingStage, .output)
+        session.nudge(0.25)
+        XCTAssertEqual(session.edit.offset(.paper), 0.25)
+        XCTAssertEqual(session.edit.offset(.exposure), 0.75)
+        session.undo()
+        XCTAssertEqual(session.edit.offset(.paper), 0)
+    }
+
     func testEditingStagesPreserveRecipeOutputAndUndo() async throws {
         let frame = try await fixture()
         let cpu = Darkroom(backend: .cpu)

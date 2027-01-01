@@ -1480,6 +1480,83 @@ private fun FinishCaliperRow(label: String, value: Double, focused: Boolean, onC
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
+private fun OpticalPlotSheet(
+    title: String, detail: String, stockName: String, onDismiss: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    val palette = LocalOpticalPalette.current
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = palette.rail,
+        contentColor = palette.ink,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column {
+                OpticalSectionHeader("01", title, detail)
+                PanelHeading(title = stockName) {
+                    IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
+                        Icon(Icons.Default.Close, "Close $title", tint = palette.ink2, modifier = Modifier.size(18.dp))
+                    }
+                }
+                HairlineDivider()
+            }
+            content()
+        }
+    }
+}
+
+@Composable
+internal fun ExposureCurveSheet(stock: Stock, stockName: String, value: Double, onDismiss: () -> Unit) {
+    val exposure = Control.EXPOSURE.label(value, unit = true)
+    OpticalPlotSheet("Exposure curve", exposure, stockName, onDismiss) {
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            OpticalReticle(
+                mode = ReticleMode.Sensitometer(
+                    value = value,
+                    minVal = -Control.EXPOSURE.limit,
+                    maxVal = Control.EXPOSURE.limit,
+                    isSlide = stock.slide,
+                ),
+                size = 224.dp,
+            )
+        }
+        Text(
+            text = "This curve illustrates how exposure affects film density. The gold dot marks your current setting.",
+            fontSize = 13.sp,
+            lineHeight = 18.sp,
+            color = LocalOpticalPalette.current.ink2,
+        )
+    }
+}
+
+@Composable
+internal fun SpectrumSheet(stock: Stock, stockName: String, edit: Edit, onDismiss: () -> Unit) {
+    val lens = edit.lens.takeUnless { stock.isBW }
+    val wratten = edit.bwFilter.takeIf { stock.isBW }
+    OpticalPlotSheet("Spectrum", "380–780 nm", stockName, onDismiss) {
+        SpectralSensitivityCard(stock, mountedFilter = lens, mountedBWFilter = wratten)
+        val filter = lens?.code ?: wratten?.title
+        if (filter != null) {
+            Text(
+                text = "The dashed line shows $filter transmission.",
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                color = LocalOpticalPalette.current.ink2,
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
 fun FilterDataSheetModal(
     initialFilter: LensFilter,
     mounted: LensFilter?,

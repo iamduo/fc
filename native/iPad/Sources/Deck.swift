@@ -64,17 +64,9 @@ struct OpticalInstrumentRail: View {
         return "01 / " + session.title(for: session.axis).uppercased()
     }
 
-    private var cell01Range: String {
-        if session.editingStage == .output && session.stock.slide {
-            return session.edit.lightbox ? "D50 LAMP" : "CLEAR BASE"
-        }
-        let dom = session.axis.domain(at: activeValue)
-        return "\(session.axis.shortLabel(dom.lowerBound)) … \(session.axis.shortLabel(dom.upperBound, unit: true))"
-    }
-
     private var reticleMode: OpticalReticleMode {
         let live = session.live
-        if (session.editingStage == .output && session.stock.paper) || session.calibratingFilm {
+        if (session.editingStage == .output && session.stock.paper) || session.axis == .warmth || session.axis == .tint {
             let w = pendingColor?.warmth ?? live.offset(.warmth)
             let t = pendingColor?.tint ?? live.offset(.tint)
             return .colorHead(
@@ -83,10 +75,6 @@ struct OpticalInstrumentRail: View {
                 value: activeValue,
                 domain: session.axis.domain(at: activeValue)
             )
-        }
-        if session.editingStage == .output && session.stock.slide {
-            let ev = live.offset(.exposure)
-            return .sensitometer(ev: ev, domain: Control.exposure.domain(at: ev), slide: true)
         }
         return .sensitometer(
             ev: activeValue,
@@ -145,105 +133,101 @@ struct OpticalInstrumentRail: View {
     // MARK: - Measurement and optical reticle
 
     private func cell01(_ p: OpticalPalette) -> some View {
-        let reticleSize: CGFloat = compactHeight ? 104 : 124
-        return VStack(alignment: .leading, spacing: compactHeight ? 4 : 8) {
-            OpticalSectionHeader(title: cell01Title, detail: cell01Range)
-
-            HStack(alignment: .center, spacing: 12) {
-                VStack(alignment: .leading, spacing: 4) {
-                    if session.stageControls.isEmpty {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(session.edit.lightbox ? "D50" : "BASE")
-                                .font(.system(size: compactHeight ? 40 : 44).monospacedDigit())
-                                .tracking(-1)
-                                .foregroundStyle(p.ink)
-                            Text(session.edit.lightbox ? "TRANSPARENCY · LIGHTBOX" : "NORMALIZED · LAB SCAN")
-                                .font(.system(size: 9, weight: .medium, design: .monospaced))
-                                .tracking(0.9)
+        let reticleSize: CGFloat = compactHeight ? 96 : 108
+        return HStack(spacing: 16) {
+            VStack(alignment: .leading, spacing: compactHeight ? 4 : 8) {
+                OpticalSectionHeader(title: cell01Title)
+                if session.stageControls.isEmpty {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(session.edit.lightbox ? "D50" : "BASE")
+                            .font(.system(size: compactHeight ? 40 : 44).monospacedDigit())
+                            .tracking(-1)
+                            .foregroundStyle(p.ink)
+                        Text(session.edit.lightbox ? "TRANSPARENCY · LIGHTBOX" : "NORMALIZED · LAB SCAN")
+                            .font(.system(size: 9, weight: .medium, design: .monospaced))
+                            .tracking(0.9)
+                            .foregroundStyle(p.inkSecondary)
+                    }
+                } else {
+                    railAxisButton(session.axis, palette: p, readout: true)
+                    VStack(alignment: .leading, spacing: 0) {
+                        if session.calibratingFilm {
+                            Button { session.activate(.exposure) } label: {
+                                HStack(spacing: 4) {
+                                    Image(systemName: "chevron.left").font(.system(size: 9.5, weight: .semibold))
+                                    Text("FILM EXPOSURE")
+                                        .font(.system(size: 9.5, weight: .medium, design: .monospaced))
+                                        .tracking(0.8)
+                                }
                                 .foregroundStyle(p.inkSecondary)
+                                .frame(minHeight: 44, alignment: .leading)
+                                .contentShape(Rectangle())
+                            }
+                            .accessibilityIdentifier("back-to-exposure")
+                            .accessibilityHint("Return to the exposure scale and keep the film calibration")
                         }
-                    } else {
-                        railAxisButton(session.axis, palette: p, readout: true)
-                        VStack(alignment: .leading, spacing: 0) {
-                            if session.calibratingFilm {
-                                Button { session.activate(.exposure) } label: {
+
+                        if !singleAxis {
+                            HStack(spacing: 4) {
+                                ForEach(session.stageControls) { c in
+                                    railAxisButton(c, palette: p)
+                                }
+                            }
+                        }
+
+                        if singleAxis {
+                            if session.stock.slide {
+                                Button { session.openFilmCalibration() } label: {
                                     HStack(spacing: 4) {
-                                        Image(systemName: "chevron.left").font(.system(size: 9.5, weight: .semibold))
-                                        Text("FILM EXPOSURE")
+                                        if session.hasFilmCalibration {
+                                            Circle().fill(p.coral).frame(width: 5, height: 5)
+                                        }
+                                        Text("CALIBRATION")
                                             .font(.system(size: 9.5, weight: .medium, design: .monospaced))
-                                            .tracking(0.8)
+                                            .tracking(0.9)
+                                        Image(systemName: "chevron.right").font(.system(size: 9))
                                     }
                                     .foregroundStyle(p.inkSecondary)
                                     .frame(minHeight: 44, alignment: .leading)
                                     .contentShape(Rectangle())
                                 }
-                                .accessibilityIdentifier("back-to-exposure")
-                                .accessibilityHint("Return to the exposure scale and keep the film calibration")
-                            }
-
-                            if !singleAxis {
-                                HStack(spacing: 4) {
-                                    ForEach(session.stageControls) { c in
-                                        railAxisButton(c, palette: p)
+                                .accessibilityIdentifier("film-calibration")
+                                .accessibilityLabel("Advanced Film Calibration")
+                                .accessibilityValue(session.hasFilmCalibration ? "Adjusted" : "Default")
+                                .accessibilityHint("Adjust the slide film’s warmth and tint")
+                            } else if session.stock.paper {
+                                Button { session.selectStage(.output) } label: {
+                                    HStack(spacing: 4) {
+                                        Text("OUTPUT · \((NegativeOutputCode(rawValue: session.edit.scanOutputID)?.title ?? "Endura").uppercased())")
+                                            .font(.system(size: 9.5, weight: .medium, design: .monospaced))
+                                            .tracking(0.8)
+                                            .lineLimit(1).minimumScaleFactor(0.8)
+                                        Image(systemName: "chevron.right").font(.system(size: 9))
                                     }
+                                    .foregroundStyle(p.inkSecondary)
+                                    .frame(minHeight: 44, alignment: .leading)
+                                    .contentShape(Rectangle())
                                 }
-                            }
-
-                            if singleAxis {
-                                if session.stock.slide {
-                                    Button { session.openFilmCalibration() } label: {
-                                        HStack(spacing: 4) {
-                                            if session.hasFilmCalibration {
-                                                Circle().fill(p.coral).frame(width: 5, height: 5)
-                                            }
-                                            Text("CALIBRATION")
-                                                .font(.system(size: 9.5, weight: .medium, design: .monospaced))
-                                                .tracking(0.9)
-                                            Image(systemName: "chevron.right").font(.system(size: 9))
-                                        }
-                                        .foregroundStyle(p.inkSecondary)
-                                        .frame(minHeight: 44, alignment: .leading)
-                                        .contentShape(Rectangle())
-                                    }
-                                    .accessibilityIdentifier("film-calibration")
-                                    .accessibilityLabel("Advanced Film Calibration")
-                                    .accessibilityValue(session.hasFilmCalibration ? "Adjusted" : "Default")
-                                    .accessibilityHint("Adjust the slide film’s warmth and tint")
-                                } else if session.stock.paper {
-                                    Button { session.selectStage(.output) } label: {
-                                        HStack(spacing: 4) {
-                                            Text("OUTPUT · \((NegativeOutputCode(rawValue: session.edit.scanOutputID)?.title ?? "Endura").uppercased())")
-                                                .font(.system(size: 9.5, weight: .medium, design: .monospaced))
-                                                .tracking(0.8)
-                                                .lineLimit(1).minimumScaleFactor(0.8)
-                                            Image(systemName: "chevron.right").font(.system(size: 9))
-                                        }
-                                        .foregroundStyle(p.inkSecondary)
-                                        .frame(minHeight: 44, alignment: .leading)
-                                        .contentShape(Rectangle())
-                                    }
-                                    .accessibilityIdentifier("current-output")
-                                    .accessibilityHint("Choose an output and change its balance")
-                                }
+                                .accessibilityIdentifier("current-output")
+                                .accessibilityHint("Choose an output and change its balance")
                             }
                         }
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
 
-                if session.stageControls.isEmpty {
-                    OpticalReticleView(mode: reticleMode, size: reticleSize)
-                } else {
-                    interactiveReticle(size: reticleSize)
-                }
+            if !session.stageControls.isEmpty && !session.stock.isDigital
+                && !(session.editingStage == .output && session.stock.isBW) {
+                responseControl(size: reticleSize)
             }
         }
         .padding(.horizontal, 20)
         .padding(.top, compactHeight ? 12 : 16)
     }
 
-    private func interactiveReticle(size: CGFloat) -> some View {
-        OpticalReticleView(
+    private func responseControl(size: CGFloat) -> some View {
+        OpticalResponseControl(
             mode: reticleMode,
             size: size,
             onValueDelta: { delta in
@@ -347,14 +331,6 @@ struct OpticalInstrumentRail: View {
 
     private func cell02(_ p: OpticalPalette) -> some View {
         VStack(spacing: compactHeight ? 4 : 8) {
-            if session.editingStage == .output && session.stock.paper {
-                outputSelectorBlock(p)
-                    .padding(.horizontal, 20)
-            } else if session.editingStage == .output && session.stock.isBW {
-                bwOutputBlock(p)
-                    .padding(.horizontal, 20)
-            }
-
             if !session.stageControls.isEmpty {
                 let axis = session.axis
                 let active = activeValue
@@ -419,6 +395,14 @@ struct OpticalInstrumentRail: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(.horizontal, 20)
+            }
+
+            if session.editingStage == .output && session.stock.paper {
+                outputSelectorBlock(p)
+                    .padding(.horizontal, 20)
+            } else if session.editingStage == .output && session.stock.isBW {
+                bwOutputBlock(p)
+                    .padding(.horizontal, 20)
             }
         }
         .padding(.vertical, compactHeight ? 8 : 12)
@@ -602,59 +586,46 @@ struct OpticalInstrumentRail: View {
 
     // MARK: Cell 03 — Archival Rebate, Format Gates, 81λ Spectral Sensitivity & Optical Filter Bay
 
-    private func spectrum(compact: Bool) -> some View {
-        SpectralSensitivityCard(
-            stockID: session.stock.id,
-            mountedFilter: session.edit.lens,
-            mountedBWFilter: session.edit.activeBWFilter,
-            chartHeight: compactHeight ? 40 : 64,
-            compact: compact
-        )
-    }
-
     private func cell03(_ p: OpticalPalette) -> some View {
         let meta = ArchivalRebateBadge.parseMetadata(stockID: session.stock.id, stockName: session.stock.name, family: session.stock.family)
         let stockDetail = session.deckStockDetail(roll: library.editorRoll)
-        let compactPlot = !session.stock.isDigital && layout.size.height < 820 && session.editingStage == .output
-        return VStack(alignment: .leading, spacing: compactHeight ? 8 : 12) {
-            OpticalSectionHeader(
+        return VStack(alignment: .leading, spacing: compactHeight ? 8 : 16) {
+            EmulsionHeader(
                 title: session.editingStage == .output ? "03 / EMULSION & OPTICS" : "02 / EMULSION & OPTICS",
-                detail: diverged ? "FRAME OVERRIDE" : ""
+                session: session
             )
 
-            HStack(spacing: 12) {
-                Button { films = true } label: {
-                    HStack(spacing: 12) {
-                        ArchivalRebateBadge(
-                            chemistry: meta.chem,
-                            balance: meta.bal,
-                            speed: meta.speed,
-                            diverged: diverged
-                        )
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(session.filmName)
-                                .font(.system(size: 18, weight: .medium))
-                                .tracking(-0.35)
-                                .foregroundStyle(p.ink)
-                                .lineLimit(1).minimumScaleFactor(0.78)
-                            Text(stockDetail)
-                                .font(.system(size: 10, design: .monospaced))
-                                .foregroundStyle(diverged ? p.signal : p.inkSecondary)
-                                .lineLimit(2).minimumScaleFactor(0.85)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(p.inkSecondary)
+            Button { films = true } label: {
+                HStack(spacing: 16) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(session.filmName)
+                            .font(.system(size: 19, weight: .medium))
+                            .tracking(-0.35)
+                            .foregroundStyle(p.ink)
+                            .lineLimit(1).minimumScaleFactor(0.78)
+                        Text(stockDetail)
+                            .font(.system(size: 12))
+                            .foregroundStyle(diverged ? p.signal : p.inkSecondary)
+                            .lineLimit(2).minimumScaleFactor(0.85)
                     }
-                    .contentShape(Rectangle())
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    ArchivalRebateBadge(
+                        chemistry: meta.chem,
+                        balance: meta.bal,
+                        speed: meta.speed,
+                        diverged: diverged
+                    )
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(p.inkSecondary)
                 }
-                .accessibilityElement(children: .ignore)
-                .accessibilityIdentifier("stocks")
-                .accessibilityLabel("\(session.filmName), \(stockDetail)")
-                .accessibilityHint("Opens film stock and settings")
-                if compactPlot { spectrum(compact: true) }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
             }
+            .accessibilityElement(children: .ignore)
+            .accessibilityIdentifier("stocks")
+            .accessibilityLabel("\(session.filmName), \(stockDetail)")
+            .accessibilityHint("Opens film stock and settings")
 
             if !session.stock.isDigital {
                 OpticalFormatSelector(gates: FilmOptions.gates, selected: session.edit.finish.gate_mm) { mm in
@@ -662,8 +633,6 @@ struct OpticalInstrumentRail: View {
                 }
                 // Eight gates at the 44 pt touch minimum need 352 pt of the 384 pt rail.
                 .padding(.horizontal, -4)
-
-                if !compactPlot { spectrum(compact: false) }
 
                 if session.stock.isBW {
                     BWWrattenBayInline(
@@ -685,10 +654,24 @@ struct OpticalInstrumentRail: View {
                         session.printView(crop: port.crop(point: session.point, tileAspect: 1))
                     }
                 }
+                VStack(spacing: 0) {
+                    effect("Grain", \.grain)
+                    if session.edit.supportsHalation { effect("Halation", \.halation) }
+                    effect(session.edit.useChemicalAcutance ? "Acutance" : "Diffusion", \.diffusion)
+                }
             }
         }
         .padding(.horizontal, 20)
         .padding(.vertical, compactHeight ? 8 : 16)
+    }
+
+    private func effect(_ title: String, _ path: WritableKeyPath<Finish, Double>) -> some View {
+        let finish = session.finishPreview ?? session.edit.finish
+        return OpticalEffectScale(title: title, value: finish[keyPath: path], onPreview: { next in
+            var draft = finish
+            draft[keyPath: path] = next
+            session.finishPreview = draft
+        }, onCommit: session.commitFinish, onCancel: { session.finishPreview = nil })
     }
 
     // MARK: Cell 04 — Precision Monochrome Meter Switch & 3-Column Optical Ledger
@@ -901,7 +884,7 @@ struct Deck: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 8) {
                     Text(title)
-                        .font(.system(size: layout.compact ? 16 : 18, weight: .medium))
+                        .font(.system(size: layout.compact ? 16 : 19, weight: .medium))
                         .tracking(-0.35)
                         .foregroundStyle(p.ink)
                     Image(systemName: "chevron.down")
@@ -909,7 +892,7 @@ struct Deck: View {
                         .foregroundStyle(p.inkSecondary)
                 }
                 Text(detail)
-                    .font(.system(size: layout.compact ? 10 : 11, design: .monospaced))
+                    .font(.system(size: layout.compact ? 11 : 12))
                     .foregroundStyle(diverged ? p.coral : p.inkSecondary)
             }
         }
@@ -1199,6 +1182,25 @@ struct LabPanel: View {
     }
 }
 
+private struct EmulsionHeader: View {
+    let title: String
+    let session: Session
+    var showSpectrum = true
+
+    var body: some View {
+        HStack(spacing: 8) {
+            OpticalSectionHeader(title: title)
+            if showSpectrum && !session.stock.isDigital {
+                SpectralSensitivityCard(
+                    stockID: session.stock.id,
+                    mountedFilter: session.edit.lens,
+                    mountedBWFilter: session.edit.activeBWFilter
+                )
+            }
+        }
+    }
+}
+
 struct FilmPanel: View {
     let session: Session
     let sideBySide: Bool
@@ -1278,7 +1280,11 @@ struct StockList: View {
     private var content: some View {
         let p = OpticalPalette(lightTable: lightTable)
         return VStack(alignment: .leading, spacing: 12) {
-            OpticalSectionHeader(title: changingRoll ? "ROLL EMULSION" : "EMULSION CATALOG", detail: "81λ SPECTRAL")
+            EmulsionHeader(
+                title: changingRoll ? "ROLL EMULSION" : "EMULSION CATALOG",
+                session: session,
+                showSpectrum: !changingRoll && batch.isEmpty
+            )
             HStack {
                 PanelHeading(title: changingRoll ? "Roll stock" : batch.isEmpty ? "Film stock" : "Set film",
                              caption: !changingRoll && batch.isEmpty ? session.filmName : activeIndex.map { session.frame.stocks[$0].name } ?? "Mixed stocks")

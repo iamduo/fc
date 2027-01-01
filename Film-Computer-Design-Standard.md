@@ -121,7 +121,7 @@ Every editor top bar (`CommandBar` on Mac, `Studio.bar` on iPad) **must never re
 
 - **Mac & iPad Landscape (`width ≥ 980 pt`):** Asymmetric two-zone layout separated by a `0.5–1 px` vertical `OpticalHairline`:
   - **Left Zone:** Calibrated darkroom `photoWell` containing the photograph, floating smoked-glass `OpticalFloatingDock` (`FIT`, `1:1`, `STRIP`, `ROLL`, `SPLIT`/`DETAIL`, `CROP`, `OUTPUTS`/`PIN`), and optional toggleable bottom tray (**5-frame Linked-Crop Strip** or **35mm perforated Roll Filmstrip**).
-  - **Right Zone:** Fixed-width `OpticalInstrumentRail` (`364–404 pt` on Mac, `384 pt` on iPad landscape) housing numbered optical instrument modules (`01 / EXPOSURE` + live sensitometer reticle + Vernier tape, `02 / EMULSION & OPTICS` + `ArchivalRebateBadge` + gate selector + `81λ` `SpectralSensitivityCard` + `OpticalFilterBayInline` + finish micrometers, `Lab Tech` switch + ledger, and full-width monochrome inverted `Export` CTA).
+  - **Right Zone:** Fixed-width `OpticalInstrumentRail` (`364–404 pt` on Mac, `384 pt` on iPad landscape) housing numbered optical instrument modules (`01 / EXPOSURE` + Vernier tape + on-demand Exposure curve, `02 / EMULSION & OPTICS` + `ArchivalRebateBadge` + gate selector + `81λ` `SpectralSensitivityCard` + `OpticalFilterBayInline` + finish micrometers, `Lab Tech` switch + ledger, and full-width monochrome inverted `Export` CTA).
 - **iPad Portrait / Split View / Android Phones:** Stacked layout with the photograph in the neutral darkroom `photoWell` above the instrument deck, preserving access to every control, stage, and secondary sheet.
 
 #### Hierarchy in the instrument rail
@@ -129,7 +129,10 @@ Every editor top bar (`CommandBar` on Mac, `Studio.bar` on iPad) **must never re
 - Give the exposure value the largest type in the rail. Use regular weight and tabular digits. When there is just one adjustment, the number opens precise entry and there is no need for a second selection button.
 - Use Rebate Gold for the two-digit section number. Set the title in primary ink and the range in secondary ink. Keep the ledger flat, with three equal columns, vertical hairlines and a gold total.
 - Put the eight film gates in one segmented control. The active segment uses the elevated surface. Leave space around each lens and mark its selection on the ring and under the name. Keep the brightest inverted fill for the primary action.
-- Plot the 81 samples from 380 to 780 nm on a dark well in either polarity. Place ticks at their measured positions with `x = width × (nm − 380) / 400`. Where vertical space is limited on Mac or iPad, the graph beside the stock name opens the full scale.
+- Open **Spectrum** from the emulsion heading. Plot the 81 samples from 380 to 780 nm on a dark well in either polarity. Place ticks at their measured positions with `x = width × (nm − 380) / 400`.
+- Keep the live EV number and ruler together. **Exposure curve** opens an illustrative response curve with a single neutral trace and a gold point. On Apple the curve is draggable. On Android use the main scale for edits. Keep the two-axis **Color balance** pad in Output, labeled and free of radial graduations.
+- Align the stock name with the exposure value. Place the smaller rebate and disclosure arrow at the trailing edge. Use sentence case for secondary actions. Use a thin rim, an open Bare position and a matte tint sample in the rail. Reserve optical reflections and detailed machined surfaces for the full mount.
+- Line up Grain, Halation and Diffusion or Acutance on compact scales in the Mac and landscape iPad rails. Use 0–2× with 0.05× increments. Keep wheel scrolling available for the rail and preserve touch targets at short heights.
 - Use a translucent light selection inside the smoked dock. Keep captions and progress messages clear of its controls.
 
 ### 4.3 Finish Workspace (`ScanStudio` / `ScanDeck` / `ScanWorkspace`)
@@ -172,10 +175,10 @@ Reuse existing shared primitives before inventing new controls.
 
 Spectral lens filters (`81A`, `81B`, `81C`, `85`, `85B`, `80A`, `82A`, `82C`, etc.) are a signature tactile highlight across Mac, iPad, and Android (`native/SpectralFilters.swift`, `native/FilterDataSheet.swift`, `android/.../SpectralFiltersUi.kt`):
 
-1. **Machined hardware fidelity:** Every filter ring renders an anodized matte barrel with fine radial micro-knurling, recessed inner thread bevel, multi-layer anti-reflective glass coating glint, Beer-Lambert edge absorption tint, and a 12-o’clock engraved alignment tick that illuminates in **Rebate Gold (`#E2A13B`)** when seated.
+1. **Machined hardware fidelity:** Every full-size Bayonet Lab filter ring renders an anodized matte barrel with fine radial micro-knurling, recessed inner thread bevel, multi-layer anti-reflective glass coating glint, Beer-Lambert edge absorption tint, and a 12-o’clock engraved alignment tick that illuminates in **Rebate Gold (`#E2A13B`)** when seated.
 2. **Optical truthfulness:** Loose filter glass is backlit to show its real D55 spectral tint; once seated over the lens opening, the aperture displays the *actual spectrally developed photograph* without applying a fake second tinted overlay.
 3. **Interactive mount & reveal:**
-   - Inline rail bay (`OpticalFilterBayInline`) gives one-tap mounting/switching from Develop.
+   - Inline rail bay (`OpticalFilterBayInline`) gives one-tap mounting from Develop. Mark selection with a gold 12-o’clock tick and an underline beneath the filter code.
    - Full bayonet filter mount supports drag/tap twist-lock seating and opens the tabbed **Filter Data Sheet** (`Overview`, `Transmission`, `Data`) in matching Darkroom or D50 Light Table polarity.
    - Changing a filter triggers the skewed optical glass meniscus `LensReveal` wipe across the photograph (instantly suppressed when `accessibilityReduceMotion` / reduced motion is enabled).
 

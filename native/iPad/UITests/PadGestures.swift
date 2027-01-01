@@ -111,6 +111,44 @@ import XCTest
         XCTAssertTrue(button("output-lightbox").isSelected)
     }
 
+    func testDevelopRailControls() throws {
+        let prior = XCUIDevice.shared.orientation
+        defer { XCUIDevice.shared.orientation = prior }
+        XCUIDevice.shared.orientation = .landscapeLeft
+        app.launch()
+        try openExample()
+
+        let elements = app.descendants(matching: .any)
+        func checkPopover(_ id: String) {
+            let button = app.buttons[id]
+            let plot = elements[id + "-plot"]
+            XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 8), id)
+            XCTAssertFalse(plot.exists, id)
+            button.tap()
+            XCTAssertTrue(plot.waitForExistence(timeout: 5), id)
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.12)).tap()
+            XCTAssertTrue(plot.waitForNonExistence(timeout: 5), id)
+            XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 5), id)
+        }
+        checkPopover("exposure-curve")
+        checkPopover("stock-spectrum")
+
+        let grain = elements["rail-effect-grain"]
+        if !grain.isHittable { app.buttons["stocks"].swipeUp() }
+        XCTAssertTrue(grain.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        let initial = try XCTUnwrap(grain.value as? String)
+        grain.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: 0.15, thenDragTo: grain.coordinate(withNormalizedOffset: CGVector(dx: 0.78, dy: 0.5)))
+        XCTAssertNotEqual(try XCTUnwrap(grain.value as? String), initial)
+        app.buttons["Undo"].tap()
+        XCTAssertEqual(grain.value as? String, initial)
+
+        XCUIDevice.shared.orientation = .portrait
+        XCTAssertTrue(app.buttons["stocks"].wait(for: \.isHittable, toEqual: true, timeout: 8))
+        app.buttons["stocks"].tap()
+        checkPopover("stock-spectrum")
+    }
+
     func testSlideFilmCalibration() throws {
         let prior = XCUIDevice.shared.orientation
         defer { XCUIDevice.shared.orientation = prior }

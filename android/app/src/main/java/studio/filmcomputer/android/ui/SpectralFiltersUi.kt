@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -665,20 +666,52 @@ fun SpectralFiltersMount(
     }
 }
 
+/** Small specimens share a satin finish. The interactive mount retains its full glass and barrel. */
 @Composable
-private fun FilterLabel(label: String, active: Boolean) {
+private fun RowScope.InlineFilter(label: String, tint: Color?, active: Boolean, onClick: () -> Unit) {
     val palette = LocalOpticalPalette.current
-    Text(
-        text = label,
-        fontSize = 10.sp,
-        lineHeight = 12.sp,
-        fontFamily = FontFamily.Monospace,
-        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-        letterSpacing = 0.5.sp,
-        color = if (active) palette.ink else palette.ink2,
-        maxLines = 1,
-    )
-    Box(Modifier.size(24.dp, 1.5.dp).background(if (active) palette.ink else Color.Transparent))
+    val haptic = LocalHapticFeedback.current
+    Column(
+        modifier = Modifier
+            .weight(1f)
+            .clip(RoundedCornerShape(6.dp))
+            .semantics { selected = active }
+            .clickable(role = Role.Button) {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onClick()
+            }
+            .padding(vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Canvas(Modifier.size(36.dp)) {
+            val radius = size.minDimension / 2f
+            val glassRadius = radius - 3.dp.toPx()
+            if (tint != null) {
+                drawCircle(tint, glassRadius)
+                drawCircle(palette.line, glassRadius, style = Stroke(width = 0.75.dp.toPx()))
+            }
+            drawCircle(palette.lineStrong, radius - 0.5.dp.toPx(), style = Stroke(width = 1.dp.toPx()))
+            if (active) {
+                drawLine(
+                    palette.signal,
+                    Offset(center.x, 0f), Offset(center.x, 4.dp.toPx()),
+                    strokeWidth = 1.5.dp.toPx(),
+                )
+            }
+        }
+        Text(
+            text = label,
+            fontSize = 11.sp,
+            lineHeight = 14.sp,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+            letterSpacing = 0.sp,
+            color = if (active) palette.ink else palette.ink2,
+            maxLines = 1,
+        )
+        Box(Modifier.size(20.dp, 1.5.dp).background(if (active) palette.ink else Color.Transparent))
+    }
 }
 
 /**
@@ -692,7 +725,6 @@ fun OpticalFilterBayInline(
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalOpticalPalette.current
-    val haptic = LocalHapticFeedback.current
     val featured = remember(mounted) {
         val base = listOf<LensFilter?>(null, LensFilter.WARM_LIGHT, LensFilter.WARM, LensFilter.AMBER, LensFilter.BLUE)
         if (mounted != null && mounted !in base) {
@@ -703,49 +735,23 @@ fun OpticalFilterBayInline(
     }
 
     Column(modifier = modifier.fillMaxWidth()) {
-        OpticalSectionHeader(
-            index = "",
-            title = "Optical filters",
-            trailing = "BAYONET LAB ↗",
-            onTrailingClick = onOpenBayonetLab,
-        )
-        Spacer(Modifier.height(4.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text("Optical filters", fontSize = 12.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.sp, color = palette.ink2)
+            OpticalRailAction("Bayonet Lab ↗", onClick = onOpenBayonetLab)
+        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             featured.forEach { flt ->
                 val active = mounted == flt
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(6.dp))
-                        .semantics { selected = active }
-                        .clickable(role = Role.Button) {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onSelect(if (active && flt != null) null else flt)
-                        }
-                        .padding(vertical = 4.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Box(contentAlignment = Alignment.TopCenter) {
-                        MachinedFilterRing(
-                            filter = flt,
-                            seated = false,
-                            size = 36.dp,
-                        )
-                        if (active) {
-                            Box(
-                                modifier = Modifier
-                                    .padding(top = 1.dp)
-                                    .size(width = 2.5.dp, height = 5.dp)
-                                    .clip(RoundedCornerShape(1.dp))
-                                    .background(palette.wellSignal),
-                            )
-                        }
-                    }
-                    FilterLabel(flt?.code ?: "Bare", active)
+                val tint = flt?.let { Color(0xFF000000.toInt() or it.rgbHex) }
+                InlineFilter(flt?.code ?: "Bare", tint, active) {
+                    onSelect(if (active) null else flt)
                 }
             }
         }
@@ -763,16 +769,23 @@ fun BWWrattenBayInline(
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalOpticalPalette.current
-    val haptic = LocalHapticFeedback.current
     val items: List<BWContrastFilter?> = listOf(null) + BWContrastFilter.entries
 
     Column(modifier = modifier.fillMaxWidth()) {
-        OpticalSectionHeader(
-            index = "",
-            title = "B&W contrast glass",
-            trailing = mounted?.title?.uppercase() ?: "81λ WRATTEN",
-            trailingAccent = mounted != null,
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("B&W filters", fontSize = 12.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.sp, color = palette.ink2)
+            Text(
+                text = mounted?.title ?: "Wratten",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                letterSpacing = 0.sp,
+                color = if (mounted != null) palette.signal else palette.ink2,
+            )
+        }
         Spacer(Modifier.height(4.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -787,67 +800,8 @@ fun BWWrattenBayInline(
                     BWContrastFilter.W25 -> Color(0xFFD93F35)
                     BWContrastFilter.W11 -> Color(0xFF4CA86B)
                 }
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(6.dp))
-                        .semantics { selected = active }
-                        .clickable(role = Role.Button) {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onSelect(if (active && flt != null) null else flt)
-                        }
-                        .padding(vertical = 4.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Box(contentAlignment = Alignment.TopCenter) {
-                        Canvas(modifier = Modifier.size(36.dp)) {
-                            val r = size.minDimension / 2f
-                            val bezel = r * 0.22f
-                            val inner = r - bezel
-                            val c = Offset(size.width / 2f, size.height / 2f)
-                            // Optical glass
-                            if (glassTint != null) {
-                                drawCircle(glassTint.copy(alpha = 0.86f), inner, c)
-                                drawCircle(
-                                    Brush.radialGradient(
-                                        0f to Color.White.copy(alpha = 0.25f),
-                                        0.7f to Color.Transparent,
-                                        1f to Color.Black.copy(alpha = 0.35f),
-                                        center = c - Offset(inner * 0.25f, inner * 0.25f),
-                                        radius = inner * 1.2f,
-                                    ),
-                                    inner,
-                                    c,
-                                )
-                            } else {
-                                drawCircle(Color(0x20FFFFFF), inner, c)
-                            }
-                            // Anodized aluminum ring
-                            drawCircle(
-                                Color(0xFF232327),
-                                r - bezel * 0.5f,
-                                c,
-                                style = Stroke(width = bezel),
-                            )
-                            drawCircle(
-                                Color.White.copy(alpha = 0.22f),
-                                r - 0.8f,
-                                c,
-                                style = Stroke(width = 0.9f),
-                            )
-                        }
-                        if (active) {
-                            Box(
-                                modifier = Modifier
-                                    .padding(top = 1.dp)
-                                    .size(width = 2.5.dp, height = 5.dp)
-                                    .clip(RoundedCornerShape(1.dp))
-                                    .background(palette.wellSignal),
-                            )
-                        }
-                    }
-                    FilterLabel(flt?.shortTitle ?: "Bare", active)
+                InlineFilter(flt?.shortTitle ?: "Bare", glassTint, active) {
+                    onSelect(if (active) null else flt)
                 }
             }
         }

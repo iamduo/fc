@@ -116,7 +116,6 @@ struct FilterRing: View {
     let seated: Bool
     var lifting = false
     var glassOverride: Color? = nil
-    var inline = false
 
     #if FIELD
     private let indicator = Field.orange
@@ -243,9 +242,9 @@ struct FilterRing: View {
             .frame(width: side, height: side)
             .position(x: geo.size.width / 2, y: geo.size.height / 2)
         }
-        .shadow(color: .black.opacity(inline ? 0.22 : (lifting ? 0.56 : 0.62)),
-                radius: inline ? 1 : (lifting ? 3.5 : 1.4), y: inline ? 1 : (lifting ? 2.5 : 1))
-        .shadow(color: .black.opacity(inline ? 0 : (lifting ? 0.55 : 0.34)),
+        .shadow(color: .black.opacity(lifting ? 0.56 : 0.62),
+                radius: lifting ? 3.5 : 1.4, y: lifting ? 2.5 : 1)
+        .shadow(color: .black.opacity(lifting ? 0.55 : 0.34),
                 radius: lifting ? 12 : 5, y: lifting ? 8 : 3)
     }
 
@@ -327,9 +326,27 @@ struct FilterRing: View {
     }
 }
 
-/// High-fidelity inline Optical Glass Filter Bay for the v3 Optical Instrument rail.
-/// Renders physical knurled multi-coated optical glass rings with 1-click bayonet mount
-/// (triggering the LensReveal glass sweep) plus instant access to the full Bayonet Lab & Datasheet.
+struct OpticalLabLink: View {
+    let title: String
+    @Environment(\.opticalLightTable) private var lightTable
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Text(title).font(.system(size: 12, weight: .medium))
+            Image(systemName: "arrow.up.right").font(.system(size: 10, weight: .medium))
+        }
+        .foregroundStyle(OpticalPalette(lightTable: lightTable).inkSecondary)
+        .fixedSize()
+        #if os(iOS)
+        .frame(minHeight: 44)
+        #else
+        .frame(minHeight: 28)
+        #endif
+        .contentShape(Rectangle())
+    }
+}
+
+/// One-tap filter samples on the rail. The full mount and data sheet live in Bayonet Lab.
 struct OpticalFilterBayInline<Proof: View>: View {
     @Binding var mounted: LensFilter?
     var stockID: String? = nil
@@ -342,20 +359,14 @@ struct OpticalFilterBayInline<Proof: View>: View {
         let p = OpticalPalette(lightTable: lightTable)
         VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Text("OPTICAL FILTERS")
+                Text("Optical filters")
+                    .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(p.inkSecondary)
                 Spacer(minLength: 4)
                 Button {
                     showingBayonetLab = true
                 } label: {
-                    Text("BAYONET LAB ↗")
-                        .foregroundStyle(p.ink)
-                        #if os(iOS)
-                        .frame(minHeight: 44)
-                        #else
-                        .frame(minHeight: 28)
-                        #endif
-                        .contentShape(Rectangle())
+                    OpticalLabLink(title: "Bayonet Lab")
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("filter-bayonet-lab")
@@ -390,8 +401,6 @@ struct OpticalFilterBayInline<Proof: View>: View {
                         .preferredColorScheme(lightTable ? .light : .dark)
                 }
             }
-            .font(.system(size: 10, weight: .medium, design: .monospaced))
-            .tracking(0.8)
 
             OpticalFilterSlotsRow(mounted: mounted, lightTable: lightTable) { selected in
                 mounted = selected
@@ -403,23 +412,34 @@ struct OpticalFilterBayInline<Proof: View>: View {
 
 /// A single row of lenses on the rail. A seated lens has an index on the
 /// barrel and a second, non-colour cue beneath its name.
-private struct InlineFilterLabel<Glass: View>: View {
+private struct InlineFilterLabel: View {
     let name: String
     let active: Bool
     let palette: OpticalPalette
-    @ViewBuilder let glass: Glass
+    var tint: Color? = nil
 
     var body: some View {
-        VStack(spacing: 4) {
-            glass
-                .frame(width: 32, height: 32)
-                .overlay(alignment: .top) {
-                    if active {
-                        Capsule().fill(FilmIdentity.signal).frame(width: 2, height: 5)
-                    }
+        VStack(spacing: 6) {
+            // Keep the clear position open to the rail. Small glass samples need a
+            // fine retaining ring and a single edge highlight at toolbar scale.
+            ZStack {
+                Circle().strokeBorder(palette.inkSecondary.opacity(0.6), lineWidth: 0.75)
+                if let tint {
+                    Circle()
+                        .fill(tint)
+                        .overlay(Circle().fill(LinearGradient(
+                            colors: [.white.opacity(0.10), .clear, .black.opacity(0.08)],
+                            startPoint: .topLeading, endPoint: .bottomTrailing)))
+                        .overlay(Circle().strokeBorder(.black.opacity(0.16), lineWidth: 0.75))
+                        .padding(3)
                 }
+                if active {
+                    Rectangle().fill(palette.signal).frame(width: 2, height: 5).offset(y: -14)
+                }
+            }
+            .frame(width: 32, height: 32)
             Text(name)
-                .font(.system(size: 10, weight: active ? .semibold : .medium, design: .monospaced))
+                .font(.system(size: 11, weight: active ? .semibold : .regular, design: .monospaced))
                 .foregroundStyle(active ? palette.ink : palette.inkSecondary)
                 .lineLimit(1)
             Rectangle().fill(active ? palette.ink : Color.clear)
@@ -427,15 +447,6 @@ private struct InlineFilterLabel<Glass: View>: View {
         }
         .frame(maxWidth: .infinity)
         .contentShape(Rectangle())
-    }
-}
-
-private struct BareFilterRing: View {
-    var body: some View {
-        Circle()
-            .fill(FilmIdentity.surface)
-            .overlay(Circle().strokeBorder(Color.white.opacity(0.22), lineWidth: 3))
-            .overlay(Circle().inset(by: 4).strokeBorder(Color.white.opacity(0.10), lineWidth: 0.75))
     }
 }
 
@@ -456,7 +467,7 @@ private struct OpticalFilterSlotsRow: View, Equatable {
             Button {
                 if mounted != nil { onSelect(nil) }
             } label: {
-                InlineFilterLabel(name: "Bare", active: mounted == nil, palette: p) { BareFilterRing() }
+                InlineFilterLabel(name: "Bare", active: mounted == nil, palette: p)
             }
             .accessibilityLabel("Bare lens")
             .accessibilityAddTraits(mounted == nil ? .isSelected : [])
@@ -466,10 +477,7 @@ private struct OpticalFilterSlotsRow: View, Equatable {
                 Button {
                     onSelect(active ? nil : flt)
                 } label: {
-                    InlineFilterLabel(name: flt.rawValue, active: active, palette: p) {
-                        FilterRing(lens: flt, seated: false, inline: true)
-                            .rotationEffect(.degrees(active ? 0 : -22))
-                    }
+                    InlineFilterLabel(name: flt.rawValue, active: active, palette: p, tint: flt.glass)
                 }
                 .accessibilityLabel(flt.rawValue + " " + flt.finish.name)
                 .accessibilityIdentifier("inline-filter-" + flt.rawValue)
@@ -510,9 +518,8 @@ struct BWWrattenBayInline: View {
         let p = OpticalPalette(lightTable: lightTable)
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("WRATTEN CONTRAST FILTERS")
-                    .font(.system(size: 9.5, weight: .medium, design: .monospaced))
-                    .tracking(1.0)
+                Text("Wratten contrast filters")
+                    .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(p.inkSecondary)
                 Spacer(minLength: 4)
                 Text(mounted.map { cutOnLabel($0) } ?? "BARE · 0 EV")
@@ -535,22 +542,7 @@ struct BWWrattenBayInline: View {
         return Button {
             mounted = active && flt != nil ? nil : flt
         } label: {
-            InlineFilterLabel(name: label, active: active, palette: p) {
-                if let flt {
-                    let tint = glassColor(flt)
-                    Circle()
-                        .fill(RadialGradient(
-                            colors: [tint.opacity(0.68), tint.opacity(0.32), Color.black.opacity(0.75)],
-                            center: .init(x: 0.35, y: 0.30),
-                            startRadius: 1,
-                            endRadius: 16
-                        ))
-                        .overlay(Circle().strokeBorder(Color(white: 0.22), lineWidth: 3))
-                        .overlay(Circle().inset(by: 3).strokeBorder(tint.opacity(0.75), lineWidth: 0.9))
-                } else {
-                    BareFilterRing()
-                }
-            }
+            InlineFilterLabel(name: label, active: active, palette: p, tint: flt.map(glassColor))
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(active ? .isSelected : [])

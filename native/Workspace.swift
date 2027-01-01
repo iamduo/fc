@@ -460,14 +460,13 @@ private struct OpticalInstrumentRail: View {
         VStack(spacing: 0) {
             exposureControls
             OpticalHairline()
-            GeometryReader { area in
-                ScrollView(.vertical, showsIndicators: false) {
-                    stockControls(availableHeight: area.size.height)
+            ScrollView(.vertical) {
+                VStack(spacing: 0) {
+                    stockControls
+                    if !m.edit.isDigital { finishGauges }
                 }
-                .scrollBounceBehavior(.basedOnSize)
             }
-            OpticalHairline()
-            finishGauges
+            .scrollBounceBehavior(.basedOnSize)
             OpticalHairline()
             meterAndExport
         }
@@ -503,7 +502,7 @@ private struct OpticalInstrumentRail: View {
                     Button { showPrecise = true } label: {
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
                             Text(axis.number(axisValue))
-                                .font(.system(size: 36 + spacing, weight: .regular).monospacedDigit())
+                                .font(.system(size: 38 + spacing, weight: .regular).monospacedDigit())
                                 .tracking(-1)
                                 .foregroundStyle(p.ink)
                             if !axis.unit.isEmpty {
@@ -544,7 +543,9 @@ private struct OpticalInstrumentRail: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-                reticleView(domain: domain, size: 80 + 3 * spacing)
+                if !axes.isEmpty && !m.edit.isDigital && !(m.editingStage == .output && m.edit.material == "bw") {
+                    responseControl(domain: domain, size: height < 780 ? 88 : 100)
+                }
             }
 
             if m.editingStage == .output && m.edit.material == "negative" {
@@ -563,62 +564,58 @@ private struct OpticalInstrumentRail: View {
         .padding(.vertical, spacing + 4)
     }
 
-    private func spectrum(height: CGFloat, compact: Bool = false) -> some View {
-        SpectralSensitivityCard(
-            stockID: m.edit.stockID,
-            mountedFilter: m.edit.lens,
-            mountedBWFilter: m.edit.material == "bw" ? m.edit.bw_filter : nil,
-            chartHeight: height,
-            compact: compact
-        )
-    }
-
-    private func stockControls(availableHeight: CGFloat) -> some View {
+    private var stockControls: some View {
         let rebate = ArchivalRebateBadge.parseMetadata(stockID: m.edit.stockID, stockName: m.edit.versionedName, family: m.edit.material)
-        // Reserve the heading, stock, gate, filter bay and plot labels before sizing the graph.
-        let plotHeight = min(76, availableHeight - (28 + 68 + 28 + 88 + 48) - spacing * 6)
-        let compactPlot = !m.edit.isDigital && plotHeight < 28
-        return VStack(alignment: .leading, spacing: spacing) {
-            OpticalSectionHeader(
-                title: "02 / EMULSION & OPTICS",
-                detail: !m.edit.isDigital && m.edit.stock_variant == nil ? "STOCK LAB ↗" : ""
-            ) {
-                if !(m.waiting && !m.refining) && m.error.isEmpty {
-                    m.inStockLab = true
+        return VStack(alignment: .leading, spacing: spacing + 4) {
+            HStack(spacing: 16) {
+                OpticalSectionHeader(title: "02 / EMULSION & OPTICS")
+                if !m.edit.isDigital {
+                    SpectralSensitivityCard(
+                        stockID: m.edit.stockID,
+                        mountedFilter: m.edit.lens,
+                        mountedBWFilter: m.edit.material == "bw" ? m.edit.bw_filter : nil
+                    )
+                    if m.edit.stock_variant == nil {
+                        Button {
+                            if !(m.waiting && !m.refining) && m.error.isEmpty {
+                                m.inStockLab = true
+                            }
+                        } label: {
+                            OpticalLabLink(title: "Stock Lab")
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
             }
 
-            HStack(spacing: 12) {
-                Button { showStockPopover.toggle() } label: {
-                    HStack(spacing: 12) {
-                        ArchivalRebateBadge(chemistry: rebate.chem, balance: rebate.bal,
-                                            speed: rebate.speed, diverged: diverged)
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(m.edit.versionedName)
-                                .font(.system(size: 18, weight: .medium))
-                                .tracking(-0.35)
-                                .foregroundStyle(p.ink)
-                                .lineLimit(1).minimumScaleFactor(0.8)
-                                .layoutPriority(1)
-                            Text(m.edit.outputCaption)
-                                .font(.system(size: 11, design: .monospaced))
-                                .foregroundStyle(diverged ? p.signal : p.inkSecondary)
-                                .lineLimit(2).minimumScaleFactor(0.85)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(p.inkSecondary)
+            Button { showStockPopover.toggle() } label: {
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(m.edit.versionedName)
+                            .font(.system(size: 19, weight: .medium))
+                            .tracking(-0.35)
+                            .foregroundStyle(p.ink)
+                            .lineLimit(1).minimumScaleFactor(0.8)
+                            .layoutPriority(1)
+                        Text(m.edit.outputCaption)
+                            .font(.system(size: 12))
+                            .foregroundStyle(diverged ? p.signal : p.inkSecondary)
+                            .lineLimit(2).minimumScaleFactor(0.85)
                     }
-                    .contentShape(Rectangle())
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    ArchivalRebateBadge(chemistry: rebate.chem, balance: rebate.bal,
+                                        speed: rebate.speed, diverged: diverged)
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(p.inkSecondary)
                 }
-                .buttonStyle(.plain)
-                .popover(isPresented: $showStockPopover, arrowEdge: .leading) {
-                    FilmControlPopover(m: m, layout: layout) { showStockPopover = false }
-                        .environment(\.opticalLightTable, lightTable)
-                        .preferredColorScheme(lightTable ? .light : .dark)
-                }
-                if compactPlot { spectrum(height: 32, compact: true) }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .popover(isPresented: $showStockPopover, arrowEdge: .leading) {
+                FilmControlPopover(m: m, layout: layout) { showStockPopover = false }
+                    .environment(\.opticalLightTable, lightTable)
+                    .preferredColorScheme(lightTable ? .light : .dark)
             }
 
             if !m.edit.isDigital {
@@ -626,7 +623,6 @@ private struct OpticalInstrumentRail: View {
                     m.edit.finish.gate_mm = Double(mm)
                     m.changed(slow: true)
                 }
-                if !compactPlot { spectrum(height: plotHeight) }
 
                 if m.edit.material == "bw" {
                     BWWrattenBayInline(
@@ -652,23 +648,25 @@ private struct OpticalInstrumentRail: View {
             }
         }
         .padding(.horizontal, 20)
-        .padding(.vertical, spacing)
+        .padding(.vertical, spacing * 1.5)
     }
 
     private var finishGauges: some View {
-        HStack(spacing: 16) {
-            physicsGauge("GRAIN", value: m.edit.finish.grain) {
-                m.edit.finish.grain = stepPhysics(m.edit.finish.grain); m.changed(slow: true)
-            }
-            physicsGauge("HALATION", value: m.edit.finish.halation) {
-                m.edit.finish.halation = stepPhysics(m.edit.finish.halation); m.changed(slow: true)
-            }
-            physicsGauge("DIFFUSION", value: m.edit.finish.diffusion) {
-                m.edit.finish.diffusion = stepPhysics(m.edit.finish.diffusion); m.changed(slow: true)
-            }
+        VStack(spacing: spacing / 2) {
+            effect("Grain", \.grain)
+            if m.edit.supportsHalation { effect("Halation", \.halation) }
+            effect(m.edit.chemical_acutance == true ? "Acutance" : "Diffusion", \.diffusion)
         }
         .padding(.horizontal, 20)
         .padding(.vertical, spacing)
+    }
+
+    private func effect(_ title: String, _ path: WritableKeyPath<Edit.Finish, Double>) -> some View {
+        OpticalEffectScale(title: title, value: m.edit.finish[keyPath: path], onPreview: { next in
+            m.groupDrag(true)
+            m.edit.finish[keyPath: path] = next
+            m.changed(slow: true)
+        }, onCommit: { m.groupDrag(false) }, onCancel: { m.groupDrag(false) })
     }
 
     private var meterAndExport: some View {
@@ -725,9 +723,9 @@ private struct OpticalInstrumentRail: View {
     }
 
     @ViewBuilder
-    private func reticleView(domain: ClosedRange<Double>, size: CGFloat = 134) -> some View {
-        if m.editingStage == .output && m.edit.material == "negative" {
-            OpticalReticleView(
+    private func responseControl(domain: ClosedRange<Double>, size: CGFloat) -> some View {
+        if (m.editingStage == .output && m.edit.material == "negative") || axis == .warmth || axis == .tint {
+            OpticalResponseControl(
                 mode: .colorHead(
                     warmth: Adjustment.warmth.read(m.edit),
                     tint: Adjustment.tint.read(m.edit),
@@ -743,7 +741,7 @@ private struct OpticalInstrumentRail: View {
                 onCommit: { m.groupDrag(false) }
             )
         } else {
-            OpticalReticleView(
+            OpticalResponseControl(
                 mode: .sensitometer(
                     ev: axisValue,
                     domain: domain,
@@ -917,38 +915,6 @@ private struct OpticalInstrumentRail: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(active ? .isSelected : [])
-    }
-
-    private func stepPhysics(_ v: Double) -> Double {
-        v >= 1.5 ? 0.5 : (v + 0.5)
-    }
-
-    private func physicsGauge(_ label: String, value: Double, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack {
-                    Text(label)
-                        .font(.system(size: 9, weight: .medium, design: .monospaced))
-                        .tracking(0.6)
-                        .foregroundStyle(p.inkSecondary)
-                    Spacer(minLength: 2)
-                    Text(String(format: "%.2f×", value))
-                        .font(.system(size: 10, weight: .medium, design: .monospaced).monospacedDigit())
-                        .foregroundStyle(p.ink)
-                }
-                GeometryReader { geo in
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(p.lineStrong).frame(height: 2)
-                        Capsule().fill(p.ink).frame(width: geo.size.width * CGFloat(min(1, max(0, value / 2.0))), height: 2)
-                        Rectangle().fill(p.inkSecondary).frame(width: 1, height: 6).offset(x: geo.size.width * 0.5)
-                    }
-                }
-                .frame(height: 6)
-            }
-            .frame(minHeight: 28)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
     }
 }
 
@@ -1132,14 +1098,14 @@ struct Desktop: View {
                                         .background(.black.opacity(0.72), in: Capsule())
 
                                     OpticalFloatingDock {
-                                        OpticalDockButton(title: "FIT", icon: "viewfinder", active: !detail && !m.splitDetail && !showStripNow && !showRollNow) {
+                                        OpticalDockButton(title: "FIT", active: !detail && !m.splitDetail && !showStripNow && !showRollNow) {
                                             m.fitPhoto()
                                             m.splitDetail = false
                                             showLinkedStrip = false
                                             m.tray = false
                                         }
                                         .keyboardShortcut("0")
-                                        OpticalDockButton(title: "1:1", icon: "magnifyingglass", active: detail && abs(m.zoom - 1) < 0.01) {
+                                        OpticalDockButton(title: "1:1", active: detail && abs(m.zoom - 1) < 0.01) {
                                             if !detail, m.mode == "current", let pt = m.scalePoint { m.point = [pt.x, pt.y] }
                                             m.magnify(1)
                                         }

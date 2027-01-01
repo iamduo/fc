@@ -79,6 +79,15 @@ import SwiftUI
             try settle("Restore output control")
             precondition(scale.rendered?.axis == axis && studio.edit == active)
         }
+        // A remembered color adjustment must never replace the B&W print scale.
+        scale.select(.tint, on: studio)
+        studio.select("bw")
+        studio.selectStage(.output)
+        precondition(scale.key(studio).axis == .paper && Adjustment.paper.available(studio.edit))
+        let filmExposure = Adjustment.film.read(studio.edit)
+        Adjustment.paper.set(0.25, on: studio)
+        precondition(Adjustment.paper.read(studio.edit) == 0.25 && Adjustment.film.read(studio.edit) == filmExposure)
+        try settle("bw-print")
         studio.selectStage(.develop)
         window.setContentSize(NSSize(width: 1000, height: 680))
         studio.edit.slide_stock = "ektachrome100"
