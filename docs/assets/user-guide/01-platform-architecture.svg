@@ -100,8 +100,8 @@
 <rect x="778" y="276" width="166" height="106" rx="6" fill="#070709" stroke="#362A18"/>
 <text x="788" y="295" fill="#E2A13B" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="10" font-weight="600">.fcp Packs (0x4643500B)</text>
 <text x="788" y="314" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="10">• shared.fcp 81-band mesh</text>
-<text x="788" y="328" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="10">• 39 × &lt;stock&gt;.fcp LUTs</text>
-<text x="788" y="342" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="10">• 4 negative outputs embedded</text>
+<text x="788" y="328" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="10">• Per-stock .fcp packs</text>
+<text x="788" y="342" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="10">• 5 negative outputs embedded</text>
 <text x="788" y="356" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="10">• 3×3 DIR K + 2-pop grain</text>
 <text x="788" y="370" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="10">• catalog.json camera table</text>
 <rect x="956" y="276" width="166" height="106" rx="6" fill="#070709" stroke="#23232A"/>
@@ -113,8 +113,8 @@
 <text x="966" y="370" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="10">• Crop + optional Finish v2</text>
 <line x1="744" y1="322" x2="762" y2="322" stroke="#E2A13B" stroke-width="1.5" marker-end="url(#arrGold)"/>
 <rect x="24" y="418" width="1112" height="46" rx="7" fill="#0F0F12" stroke="#23232A"/>
-<text x="38.0" y="436" fill="#9A9AA2" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9" letter-spacing="0.9">TOTAL EMULSIONS</text>
-<text x="38.0" y="454" fill="#F3F2EE" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="600">39 (13 Released · 26 Review)</text>
+<text x="38.0" y="436" fill="#9A9AA2" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9" letter-spacing="0.9">DIGITAL EMULSIONS</text>
+<text x="38.0" y="454" fill="#F3F2EE" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="600">44 (38 Color · 6 B&amp;W)</text>
 <line x1="302.0" y1="426" x2="302.0" y2="456" stroke="#23232A"/>
 <text x="316.0" y="436" fill="#9A9AA2" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9" letter-spacing="0.9">SPECTRAL RESOLUTION</text>
 <text x="316.0" y="454" fill="#5EBDFF" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="600">81 Bands · 380–780 nm (5 nm)</text>

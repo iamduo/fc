@@ -1,10 +1,23 @@
 # Film Computer
 
+**A darkroom for computational film.**<br>
+*Expose light. Develop color. Invent emulsions.*
+
+Film Computer lets you develop still photographs from RAW, TIFF or JPEG files. Try one photograph two ways. Print a **Portra 400** digital negative on **Endura**, then switch to **Ektachrome 100** and view the slide on the **Lightbox**.
+
+## Computational Film
+
+Computational film is a photographic medium made in software. Each stock is a **digital emulsion** with its own response to light. During [spectral development](docs/User-Guide.md#2-spectral-development-in-eight-stages), Film Computer estimates the light in your photograph across 81 wavelengths and uses it to expose the emulsion. Once you’ve developed a negative, you can try different papers or scan it directly.
+
+Some emulsions model familiar films. Others, like **Original 01**, were designed in Film Computer. In [Stock Lab](#stock-lab), you can design your own.
+
+**[Try one photograph](#try-one-photograph)** · [User Guide & Platform Reference](docs/User-Guide.md) · [Interactive field manual](docs/UserGuide/index.html)
+
 **Source checkout** · See [Installation boundary](#installation-boundary) for the external Python environment and film profiles. Build the macOS app with `bash native/build.sh`. Links to the app, rendered photographs, study results and PDF refer to locally generated files.
 
-**Start with the [User Guide & Platform Reference](docs/User-Guide.md)** (and its interactive Optical Instrument v3 companion **[docs/UserGuide/index.html](docs/UserGuide/index.html)**) for the complete feature set, the 8-stage physical simulation pipeline (including RAW Camera Exposure, Bayer chroma shadow cleanup, partial highlight recovery, 81-band spectral exposure, 3×3 asymmetric DIR, two-population grain, enlarger/scanner outputs, and simulation boundaries), and cross-platform parity across Mac, Field, iPad, Android, and CLI.
+**Project references** · [Product and research strategy](Film-Computer-Strategy.md) ([PDF](output/pdf/Film-Computer-Strategy.pdf)) · [Optical Instrument v3 Design Standard](Film-Computer-Design-Standard.md) · [Interactive design guide](docs/Design-Standard/index.html)
 
-**See the [master product and research strategy](Film-Computer-Strategy.md)** for the three pillars, decisions, benchmarks and parallel roadmap. The [PDF reading copy](output/pdf/Film-Computer-Strategy.pdf) reflects the same edition. For UI, color tokens, optical primitives, and cross-platform layout rules, see the **[Optical Instrument v3 Design Standard](Film-Computer-Design-Standard.md)** and its **[interactive visual Design System Guide](docs/Design-Standard/index.html)**. This guide covers the working build.
+## Explore the darkroom
 
 **[Spectral exposure](experiments/light-path/README.md#spectral-exposure)** builds three images from 81 wavelengths, pixel by pixel. Move the cutoff or sample the same spot in all three records.
 
@@ -189,21 +202,21 @@ The [26 MP reference print](results/sample/Portrait.png) and [its recipe](result
 
 ## Try one photograph
 
-1. Click the stock name at lower left. Use **Frame** and **Detail** to compare films grouped by family. **Negative** holds Portra 400, CineStill 800T, Pro 400H, Ektar 100, Vision3 250D and Aerocolor 125, each defaulting to its stock-native output (`Endura`, `Crystal Archive`, `Kodak 2383`, or `Lab Scan M`). **Reversal** offers Lightbox and Lab Scan for slides. **Instant** holds Fujifilm FP-100C peel-apart positive prints. **Original 01** is an authored positive material. **Neutral** gives you an independent display baseline.
+1. Click the stock name at lower left. Use **Frame** and **Detail** to compare films grouped by family. In **Negative**, choose **Portra 400**. In **Output**, switch from **Endura** to **Lab Scan M** to see a print and a scan of the same digital negative. Then choose **Ektachrome 100** in **Reversal**. Switch between **Lightbox** and **Lab Scan** to see two views of the same digital transparency. Choose **Natural** for a digital reference without film.
 2. In **Develop**, click or drag on the photograph to move the white brackets. The visual scale shows five working previews of that area. Moving the brackets leaves Lab Tech’s subject and the exported framing unchanged.
 3. In **Develop**, try **Film Exposure**. For negatives, open **Output** and choose a print or a direct scan. Try the process control, **Warmth** or **Tint**. For slides, open **Advanced Film Calibration** in Develop to adjust Warmth and Tint. Choose a view in Output. Hover over one of the five crops to preview it on the photograph. Click to apply. Selecting an outer crop shifts the window by one step until you reach the limit.
-4. Drag or scroll the continuous Vernier tape (two-finger trackpad swipe or scroll wheel on Mac; hold Shift for 4× precision) to move smoothly across the full range (`±3 EV`, `±2 EV`, `±0.60` or `±0.45`) under the fixed coral index mark, tap ticks directly, or use the flanking chevrons to step by one fine increment. The slim range bar beneath the tape shows your current position and five-crop window across the full range; releasing outside the visible window recenters the five fine crops. Left and right arrows move exposure by 0.10 EV or color by 0.01. Shift with either arrow moves 0.01. Click the active control to enter an offset, zero it or pin the total across film changes. Undo (⌘Z) and redo (⇧⌘Z) follow edits to the open photograph.
+4. Drag or scroll the continuous Vernier tape (two-finger trackpad swipe or scroll wheel on Mac; hold Shift for 4× precision) to move smoothly across the full range (`±3 EV`, `±2 EV`, `±0.60` or `±0.45`) under the fixed index mark, tap ticks directly, or use the flanking chevrons to step by one fine increment. The slim range bar beneath the tape shows your current position and five-crop window across the full range; releasing outside the visible window recenters the five fine crops. Left and right arrows move exposure by 0.10 EV or color by 0.01. Shift with either arrow moves 0.01. Click the active control to enter an offset, zero it or pin the total across film changes. Undo (⌘Z) and redo (⇧⌘Z) follow edits to the open photograph.
 5. **Lab Tech** separates your offset, its contribution and the total for the selected control. Click the dot to toggle assistance. Click the heading or readings for the decision, intent and locks. To guide metering, choose **Mark subject** and click an important area. **Silhouette** and **Preserve as metered** protect the starting balance.
-6. **Compare** shows neutral and film with assistance off (A and B) and on (C and D). All four use the same starting exposure and keep applicable manual controls. **Film** and **Lab Tech** each offer a draggable divider. **Test strips** gives three full-frame exposure choices at ⅓, ½ or 1 EV intervals. Mac also offers Auto. Click one to adopt it. White and black percentages estimate how much of the display is near each limit. They cannot tell you how much detail the sensor captured.
+6. **Compare** shows **Natural** and the selected film with assistance off (A and B) and on (C and D). All four use the same starting exposure and keep applicable manual controls. **Film** and **Lab Tech** each offer a draggable divider. **Test strips** gives three full-frame exposure choices at ⅓, ½ or 1 EV intervals. Mac also offers Auto. Click one to adopt it. White and black percentages estimate how much of the display is near each limit. They cannot tell you how much detail the sensor captured.
 7. After a pause, **Develop** and **Without assist** (⌘B) refresh from a full-size accelerated render. **Final proof** (⇧⌘P) fits a reference render to the window. Zoom, inspection and hovering leave the active recipe intact. To export an unassisted version, turn off Lab Tech.
 8. Open **Finish** for optional digital corrections. Choose **Tone → Digital Exposure** to brighten the selected output, then **Wipe** to compare. Choose **Apply** to keep the adjustment.
 9. **Export** writes the current edit at native size and, by default, a matching `.film.json` sidecar. Choose **JPEG**, **Fast PNG** or **Fast TIFF** for the compiled path (matching iPad export; Stock Lab JPEGs use the reference path), or **Reference PNG** / **Reference TIFF** for the full research model. Use a new filename each time. Open the same original and select **Load recipe** to restore the settings.
 
 ## Stock Lab
 
-Open a photograph, click the film name at lower left and choose **Open in Stock Lab…**. Pick a film first if Neutral is selected. Stock Lab works on a virtual copy using the current photo, the bracketed area, the accepted Lab Tech settings, the filter and the finish.
+Design a digital emulsion by starting with a stock you know. Open a photograph, click the film name at lower left and choose **Open in Stock Lab…**. If **Natural** is selected, pick a film first. Stock Lab works on a virtual copy using the current photo, the bracketed area, the accepted Lab Tech settings, the filter and the finish.
 
-- **Layers** shows three color records in a schematic. Click a record and select a curve. Drag the coral dot vertically or the graph horizontally, or use the five previews and ruler. Hover to preview a choice. Click to keep it in the draft. Double-click the graph to restore the selected parameter. Undo and redo stay inside the draft.
+- **Layers** shows three color records in a schematic. Click a record and select a curve. Drag the control point vertically or the graph horizontally, or use the five previews and ruler. Hover to preview a choice. Click to keep it in the draft. Double-click the graph to restore the selected parameter. Undo and redo stay inside the draft.
 - **Wavelength** inspects the profile at one of 81 samples from 380 to 780 nm. The color name is approximate. **Gray exposure** sets a separate neutral test relative to middle gray. Both leave the photo alone. **Sensitivity peak** changes the stock.
 - **Data sheet** shows the modeled response. Drag across a chart to inspect a wavelength or exposure. Signed dye contributions combine with the base to determine total transmission. **Interlayer interaction** adjusts all three records before development. The one-stop example illustrates the model. The coefficient is a design choice and physical accuracy remains unverified.
 - **Photo** lets you move the brackets. Hold Space for a temporary view. In **Compare**, drag the divider between the starting stock and the draft.
@@ -233,7 +246,7 @@ For a paper enlargement, use the preferred view as the starting file and proof i
 
 ### Spectral filters
 
-Choose any film stock (non-Neutral). Drag a filter onto the round lens or tap its code. Tap **Remove** or the lens to put the glass back. Drop outside the lens to cancel. Each swap is one undo step. The glass shows its estimated tint against white. The main photograph reveals the new render as the ring seats. Reduce Motion skips the transition.
+Choose a film stock first if **Natural** is selected. Drag a filter onto the round lens or tap its code. Tap **Remove** or the lens to put the glass back. Drop outside the lens to cancel. Each swap is one undo step. The glass shows its estimated tint against white. The main photograph reveals the new render as the ring seats. Reduce Motion skips the transition.
 
 | Filter | Effect | Included exposure |
 |---|---|---|
@@ -244,7 +257,7 @@ Choose any film stock (non-Neutral). Drag a filter onto the round lens or tap it
 | 82B | Cooling | +⅔ stop |
 | 80A | Strong blue conversion | +2 stops |
 
-Lab Tech meters the unfiltered film. Swapping glass preserves the recommendation and manual exposure. The [estimated curves](research/Materials.md#lens-filters) act on the reconstructed light before it reaches film, normalized to each stock's reference white (so `85B` converts daylight toward 3200 K on CineStill 800T, while `80A` cools tungsten toward daylight on daylight stocks). In **Balanced** mode, RAW starts with camera white balance; in **One-light** mode (RAW only), RAW starts with fixed daylight white balance (`use_camera_wb = False`) so scene light reaches the emulsion un-neutralized. For a view with no assisted color adjustment choose **Preserve as metered** or turn off Lab Tech. The filter and stock are saved with the recipe and are dormant only on Neutral.
+Lab Tech meters the unfiltered film. Swapping glass preserves the recommendation and manual exposure. The [estimated curves](research/Materials.md#lens-filters) act on the reconstructed light before it reaches film, normalized to each stock's reference white (so `85B` converts daylight toward 3200 K on CineStill 800T, while `80A` cools tungsten toward daylight on daylight stocks). In **Balanced** mode, RAW starts with camera white balance; in **One-light** mode (RAW only), RAW starts with fixed daylight white balance (`use_camera_wb = False`) so scene light reaches the emulsion un-neutralized. For a view with no assisted color adjustment choose **Preserve as metered** or turn off Lab Tech. The recipe saves the filter and stock. **Natural** and legacy **Neutral** recipes bypass the filter.
 
 [90 mm Ektachrome example with and without the filter](output/Ektachrome-81C.png) · [Greek fishing boats by TerryD](https://discuss.pixls.us/t/greek-fishing-boats/60317) · [Original and adaptations under CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
 
@@ -277,7 +290,7 @@ This is a development build for this Mac. Keep the app alongside `env.sh`, `nati
 Runtime rendering and iPad/Android material packing require two external, gitignored ingredients under `.work/lab/Proof-Map/stock-data` (overridable via `FC_LAB` / `FC_DATA` / `FC_PYTHON` in [env.sh](env.sh)):
 
 1. **Python 3.13.12 virtual environment** (`$FC_DATA/venv/bin/python3`) with the pinned numerical and imaging packages (`colour-science`, `numpy`, `scipy`, `rawpy`, `Pillow`, `OpenImageIO`, `tifffile`, `scikit-image`, `matplotlib`).
-2. **Two pinned upstream film-profile archives** read by the 13 released stocks and 20 prior Under Review stocks: `spektrafilm-0.3.3` (CC BY-SA 4.0) and `spectral_film_lut` commit `9245e7fb83e3fdf01a755369e55f25dfc1cd0e5d` (MIT). *(The 6 archival vector-PDF slide stocks in [slide_stocks_data.py](filmcomputer/slide_stocks_data.py) are self-contained and do not read `FC_DATA`.)*
+2. **Two pinned upstream film-profile archives** supply data for the released stock models and 20 stocks under review. The archives are `spektrafilm-0.3.3` (CC BY-SA 4.0) and `spectral_film_lut` commit `9245e7fb83e3fdf01a755369e55f25dfc1cd0e5d` (MIT). *(The 6 archival vector-PDF slide stocks in [slide_stocks_data.py](filmcomputer/slide_stocks_data.py) are self-contained and do not read `FC_DATA`.)*
 
 On a fresh checkout, run the idempotent bootstrap script once to download both pinned archives, build the venv, and verify every profile SHA-256 against [stock_versions.json](filmcomputer/stock_versions.json):
 

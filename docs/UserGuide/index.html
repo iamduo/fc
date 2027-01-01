@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Film Computer · Optical Field Manual &amp; Simulation Reference</title>
+<title>Film Computer · Computational Film · Interactive User Guide</title>
 <style>
 /* ==========================================================================
    Optical Instrument v3 Design System (exact native/Brand.swift tokens)
@@ -139,12 +139,10 @@ a:hover { text-decoration: underline; }
   gap: 12px;
   min-width: 0;
 }
-.brand-text .code {
-  font-size: 9.5px;
-  letter-spacing: 1.3px;
-  text-transform: uppercase;
-  color: var(--signal);
-  font-weight: 600;
+.brand-text .descriptor {
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--ink2);
 }
 .brand-text h1 {
   margin: 0;
@@ -337,6 +335,10 @@ a:hover { text-decoration: underline; }
   max-width: 82ch;
   font-size: 14px;
 }
+
+.chapter-lead strong { color: var(--ink); }
+.chapter-lead a { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+.card[id] { scroll-margin-top: 68px; }
 
 .card {
   background: var(--surface);
@@ -680,7 +682,8 @@ dialog::backdrop { background: rgba(5, 5, 7, 0.86); }
 dialog img { display: block; width: 100%; height: auto; max-height: 82vh; object-fit: contain; background: #09090B; }
 
 @media (max-width: 1040px) {
-  .shell { grid-template-columns: 1fr; }
+  .topbar { flex-wrap: wrap; position: static; padding: 12px 18px; }
+  .shell { grid-template-columns: minmax(0, 1fr); }
   .rail { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--line); }
   .rail-nav { flex-direction: row; flex-wrap: wrap; }
   .rail-sub { display: none; }
@@ -697,8 +700,8 @@ dialog img { display: block; width: 100%; height: auto; max-height: 82vh; object
       <path stroke="#9E89FF" d="M1 24L14 2"/><path stroke="#5EBDFF" d="M7 24L18 5"/><path stroke="#74E7BF" d="M13 24L21 10"/><path stroke="#FFCF7A" d="M19 24L24 15"/><path stroke="#EB5E45" d="M25 24L27 20"/>
     </svg>
     <div class="brand-text">
-      <div class="code mono">OPTICAL INSTRUMENT v3 · FIELD MANUAL &amp; PHYSICS REFERENCE</div>
-      <h1>Film Computer — Interactive User Guide</h1>
+      <h1>Film Computer</h1>
+      <div class="descriptor">A darkroom for computational film.</div>
     </div>
   </div>
   <div class="top-actions">
@@ -720,7 +723,7 @@ dialog img { display: block; width: 100%; height: auto; max-height: 82vh; object
   <aside class="rail" aria-label="Guide navigation">
     <div class="rail-label mono">Manual Index</div>
     <nav class="rail-nav" id="rail-nav">
-      <a href="#sec-1" class="current"><span class="idx mono">01</span><span>Platform Architecture</span></a>
+      <a href="#sec-1" class="current"><span class="idx mono">01</span><span>Computational Film</span></a>
       <a href="#sec-2"><span class="idx mono">02</span><span>8-Stage Physics Pipeline</span></a>
       <div class="rail-sub">
         <a href="#stage-1"><span class="idx mono">1</span><span>RAW Camera Exposure</span></a>
@@ -732,7 +735,7 @@ dialog img { display: block; width: 100%; height: auto; max-height: 82vh; object
         <a href="#stage-6"><span class="idx mono">6</span><span>Two-Pop Grain</span></a>
         <a href="#stage-7"><span class="idx mono">7–8</span><span>Outputs &amp; Finish</span></a>
       </div>
-      <a href="#sec-3"><span class="idx mono">03</span><span>39-Emulsion Vault</span></a>
+      <a href="#sec-3"><span class="idx mono">03</span><span>Film Stock Catalog</span></a>
       <a href="#sec-4"><span class="idx mono">04</span><span>Darkroom &amp; Controls</span></a>
       <a href="#sec-5"><span class="idx mono">05</span><span>Android Spectral Camera</span></a>
       <a href="#sec-6"><span class="idx mono">06</span><span>Versioning &amp; Recipes</span></a>
@@ -741,7 +744,7 @@ dialog img { display: block; width: 100%; height: auto; max-height: 82vh; object
     </nav>
     <div class="side-spec-box mono">
       <strong>ENGINE TELEMETRY</strong>
-      <div class="row"><span>EMULSIONS</span><span>39 (25 Fid.)</span></div>
+      <div class="row"><span>EMULSIONS</span><span>44</span></div>
       <div class="row"><span>SPECTRUM</span><span>81λ · 5 nm</span></div>
       <div class="row"><span>PACK SCHEMA</span><span>0x4643500B</span></div>
       <div class="row"><span>RECIPES</span><span>photo.1 / .2</span></div>
@@ -751,25 +754,30 @@ dialog img { display: block; width: 100%; height: auto; max-height: 82vh; object
 
   <main class="content">
     <!-- =================================================================== -->
-    <!-- SECTION 1: PLATFORM ARCHITECTURE                                    -->
+    <!-- SECTION 1: COMPUTATIONAL FILM                                       -->
     <!-- =================================================================== -->
     <section id="sec-1" class="chapter">
       <div class="chapter-head">
         <div>
-          <div class="eyebrow mono">01 / SINGLE SOURCE OF TRUTH</div>
-          <h2>What Film Computer Is &amp; How the Platform Fits Together</h2>
+          <div class="eyebrow mono">01 / INTERACTIVE USER GUIDE</div>
+          <h2>Computational Film</h2>
         </div>
-        <span class="badge-gold mono">SCHEMA 0x4643500B · ZERO RUNTIME PYTHON IN APPS</span>
       </div>
       <p class="chapter-lead">
-        Film Computer is a physics-based spectral darkroom, not a 3D LUT filter pack. All five interfaces execute the exact same calibrated math and exchange self-verifying <code class="mono">.film.json</code> recipes. Click any platform below to trace its execution stack.
+        Film Computer is a digital darkroom for still photographs. Each <a href="#sec-3">film stock</a> is a digital emulsion with its own response to light. During <a href="#stage-3">spectral development</a>, Film Computer estimates the light in your photograph across 81 wavelengths and uses that light to expose the emulsion.
+      </p>
+      <p class="chapter-lead">
+        Try one photograph two ways in the app. Print a <strong>Portra 400</strong> digital negative on <strong>Endura</strong>, then view an <strong>Ektachrome 100</strong> digital transparency on the <strong>Lightbox</strong>. Switch to <strong>Lab Scan</strong> to see the same slide with its clear base balanced to white.
+      </p>
+      <p class="chapter-lead">
+        You can also start with <strong>Original 01</strong>, a stock designed in Film Computer. Explore <a href="#stage-7">how exposure works</a> or design your own emulsion in <a href="#stock-lab">Stock Lab</a>.
       </p>
 
       <div class="card">
         <div class="card-head">
           <div>
-            <div class="kicker mono">INTERACTIVE ARCHITECTURE TRACE</div>
-            <h3>Inspect Platform Signal Path</h3>
+            <div class="kicker mono">PLATFORM ARCHITECTURE</div>
+            <h3>Trace the Path of a Photograph</h3>
           </div>
           <div class="controls-row" id="arch-btns">
             <button class="pill active" data-arch="mac">Mac Darkroom</button>
@@ -779,6 +787,7 @@ dialog img { display: block; width: 100%; height: auto; max-height: 82vh; object
             <button class="pill" data-arch="cli">CLI / Python Ref</button>
           </div>
         </div>
+        <p class="chapter-lead">Choose a platform to see how it develops a photograph. All five share the same model and exchange <code class="mono">.film.json</code> recipes.</p>
         <div class="well">
           <canvas id="cv-arch" height="230"></canvas>
           <div class="well-caption mono">
@@ -797,12 +806,12 @@ dialog img { display: block; width: 100%; height: auto; max-height: 82vh; object
       <div class="chapter-head">
         <div>
           <div class="eyebrow mono">02 / LIVE OPTICAL PHYSICS WORKBENCH</div>
-          <h2>How Far the Simulation Goes: Eight Stages From Sensor to Print</h2>
+          <h2>Spectral Development in Eight Stages</h2>
         </div>
-        <span class="badge-gold mono">LIVE REAL CURVES FROM filmcomputer</span>
+        <span class="badge-gold mono">380–780 NM · 81 WAVELENGTHS</span>
       </div>
       <p class="chapter-lead">
-        Every control below computes directly from Film Computer’s calibrated curves, real Wratten filter transmittances, real 3×3 DIR matrices, and exact two-population grain tables.
+        Follow the photograph from camera exposure to the finished image. These demonstrations use selected stock data and simplified examples to show how filters, development, grain and output affect the result.
       </p>
 
       <!-- STAGE 1 -->
@@ -1079,7 +1088,7 @@ dialog img { display: block; width: 100%; height: auto; max-height: 82vh; object
         <div class="card-head">
           <div>
             <div class="kicker mono">STAGES 07–08 · ENLARGER PRINT, STATUS M SCAN, SLIDE LIGHTBOX &amp; FINISH v2</div>
-            <h3>Three Independent Exposures (Polarity Demo), Linear Straighten &amp; 85% Gamut Roll-Off</h3>
+            <h3>Film, Print and Digital Exposure</h3>
           </div>
           <div class="controls-row" id="s7-outputs">
             <button class="pill active" data-out="endura">Endura Print</button>
@@ -1090,6 +1099,7 @@ dialog img { display: block; width: 100%; height: auto; max-height: 82vh; object
             <button class="pill" data-out="lightbox">Slide Lightbox</button>
           </div>
         </div>
+        <p class="chapter-lead">Select <strong>Endura Print</strong>. Raise Film Exposure to brighten the print, then raise Print Exposure to darken it. The first setting changes how much light reaches the emulsion. The second changes how much light reaches the paper.</p>
         <div class="grid-2">
           <div style="display:flex;flex-direction:column;gap:10px;">
             <div class="well">
@@ -1140,20 +1150,23 @@ dialog img { display: block; width: 100%; height: auto; max-height: 82vh; object
     </section>
 
     <!-- =================================================================== -->
-    <!-- SECTION 3: ALL 45 EMULSIONS VAULT                                   -->
+    <!-- SECTION 3: FILM STOCK CATALOG                                       -->
     <!-- =================================================================== -->
     <section id="sec-3" class="chapter">
       <div class="chapter-head">
         <div>
           <div class="eyebrow mono">03 / EMULSION VAULT</div>
-          <h2>Interactive Catalog of All 45 Emulsions (Real H&amp;D Curves)</h2>
+          <h2>Film Stock Catalog</h2>
         </div>
-        <span class="badge-gold mono">13 RELEASED · 26 UNDER REVIEW · 6 B&amp;W SHEET</span>
+        <span class="badge-gold mono">12 RELEASED · 26 UNDER REVIEW · 6 B&amp;W SHEET</span>
       </div>
+      <p class="chapter-lead">
+        Explore 44 digital emulsions. A film simulation takes a physical stock such as Ektachrome 100 as its reference. See <a href="#sec-7">what the model can tell us</a> about a match. For a comparison without film, choose <strong>Natural</strong> in the app.
+      </p>
       <div class="card">
         <div class="controls-row" id="vault-filters">
-          <button class="pill active" data-vf="all">All 45</button>
-          <button class="pill" data-vf="released">Released (13)</button>
+          <button class="pill active" data-vf="all">All 44</button>
+          <button class="pill" data-vf="released">Released (12)</button>
           <button class="pill" data-vf="neg">Color Negative (17)</button>
           <button class="pill" data-vf="cinema">Cinema ECN-2 (8)</button>
           <button class="pill" data-vf="slide">Reversal Slides (11)</button>
@@ -1236,14 +1249,15 @@ dialog img { display: block; width: 100%; height: auto; max-height: 82vh; object
           <p id="intent-detail" style="margin:0;font-size:12.5px;color:var(--ink2);"></p>
         </div>
 
-        <div class="card">
+        <div class="card" id="stock-lab">
           <div class="card-head">
             <div>
-              <div class="kicker mono">VIRTUAL EMULSIONS · 25 PHYSICAL AXES</div>
-              <h3>Stock Lab Layer Architecture</h3>
+              <div class="kicker mono">STOCK LAB · 25 PHYSICAL AXES</div>
+              <h3>Design a Digital Emulsion</h3>
             </div>
             <span class="badge-gold mono">SHA-256 PORTABLE</span>
           </div>
+          <p class="chapter-lead">In Film Computer, choose a stock and select <strong>Open in Stock Lab…</strong>. Move one layer’s <strong>Sensitivity Peak</strong> and compare the draft with the starting stock on the same photograph.</p>
           <div class="ledger mono">
             <div class="ledger-cell"><span class="lbl">Sensitivity (R/G/B)</span><span class="val blue">Peak nm · Width (6)</span></div>
             <div class="ledger-cell"><span class="lbl">H&amp;D Curve (R/G/B)</span><span class="val green">Shift · Contrast · D_max (9)</span></div>
@@ -1251,7 +1265,7 @@ dialog img { display: block; width: 100%; height: auto; max-height: 82vh; object
             <div class="ledger-cell"><span class="lbl">Global Interlayer</span><span class="val gold">Scales 3×3 DIR K (1)</span></div>
           </div>
           <p style="margin:0;font-size:12.5px;color:var(--ink2);">
-            Adjusting Interlayer Interaction proportionally scales <code class="mono">K_draft = K · (strength_draft / strength_base)</code> and recalculates two-population grain calibration live. Exported <code class="mono">.film.json</code> recipes embed the exact virtual parameters so other devices replay custom stocks without local files.
+            Adjusting Interlayer Interaction proportionally scales <code class="mono">K_draft = K · (strength_draft / strength_base)</code> and recalculates two-population grain calibration live. Keep the original photograph and its <code class="mono">.film.json</code> recipe together. The recipe includes your emulsion settings so another device can develop the source without your local stock library.
           </p>
         </div>
       </div>
@@ -1354,11 +1368,14 @@ dialog img { display: block; width: 100%; height: auto; max-height: 82vh; object
     <section id="sec-7" class="chapter">
       <div class="chapter-head">
         <div>
-          <div class="eyebrow mono">07 / HONEST PHYSICS BOUNDARIES</div>
-          <h2>What Earned Default Status vs. Tested Physics Intentionally Excluded</h2>
+          <div class="eyebrow mono">07 / SIMULATION BOUNDARIES</div>
+          <h2>What the Model Can Tell Us</h2>
         </div>
         <span class="badge-gold mono">TESTED ON 102 MP HASSELBLAD X2D</span>
       </div>
+      <p class="chapter-lead">
+        Different spectra can produce the same RGB values. Spectral development uses a plausible estimate of the light. Establishing how closely a named stock matches physical film requires independent measurements under documented exposure, processing and viewing conditions.
+      </p>
       <div class="card">
         <div class="grid-2">
           <div>
@@ -1506,7 +1523,7 @@ const ARCH = {
   field: {
     caption: 'Mac Field: Streamlined review interface sharing the exact Mac C++17 + Metal darkroom engine',
     nodes: ['Film Computer Field.app', 'Shared Native Core Bridge', 'C++17 Core + LibRaw 0.22.2', 'Metal GPU (Preview.metal)', '.fcp 0x4643500B + .film.json'],
-    ledger: [['ROLE', 'Fast Capture Review & Crop', ''], ['GPU ACCEL', 'Metal GPU (Shared)', 'gold'], ['STOCKS', 'All 39 + 25 Fidelity Negs', 'blue'], ['RECIPES', 'Full .film.json v1/v2', 'green']]
+    ledger: [['ROLE', 'Fast Capture Review & Crop', ''], ['GPU ACCEL', 'Metal GPU (Shared)', 'gold'], ['STOCKS', '44 digital emulsions', 'blue'], ['RECIPES', 'Full .film.json v1/v2', 'green']]
   },
   ipad: {
     caption: 'iPad Darkroom: Native iPadOS 17+ offline darkroom sharing the exact C++17 core, Metal shaders & touch Vernier',
@@ -1521,7 +1538,7 @@ const ARCH = {
   cli: {
     caption: 'CLI & Computational Reference: Double-precision Python spectral integration, .fcp compiler, visual log & golden tests',
     nodes: ['./film CLI & Research Suite', 'filmcomputer/*.py (Double)', 'C++17 Kernels + LibRaw', 'Metal Worker / CPU Ref', 'prepare.py → .fcp Packs'],
-    ledger: [['PRECISION', '64-bit Spectral Integration', 'green'], ['COMPILER', 'Builds 39 .fcp + catalog.json', 'gold'], ['ROLLBACK', '--legacy-negative · --no-*', 'blue'], ['VISUAL LOG', 'Checksummed Run 000075', '']]
+    ledger: [['PRECISION', '64-bit Spectral Integration', 'green'], ['COMPILER', 'Builds .fcp packs + catalog.json', 'gold'], ['ROLLBACK', '--legacy-negative · --no-*', 'blue'], ['VISUAL LOG', 'Checksummed Run 000075', '']]
   }
 };
 let curArch = 'mac';
@@ -2241,7 +2258,7 @@ function drawStage8() {
 $('#s8-angle').addEventListener('input', drawStage8);
 
 // =========================================================================
-// SECTION 3: 39-Emulsion Vault (Real 19-point mini H&D SVGs)
+// SECTION 3: Film stock catalog
 // =========================================================================
 function isCinemaStock(s) {
   const id = s.id;
@@ -2256,7 +2273,6 @@ function chemInfo(s) {
   if (fam === 'reversal' || fam === 'slide') return [id.startsWith('kodachrome') ? 'K-14' : 'E-6', id === 't64' ? '3200K' : '5500K', '#5EBDFF'];
   if (fam === 'instant') return ['PEEL', 'D50', '#74E7BF'];
   if (id === 'original') return ['ORIG', 'D55', '#9E89FF'];
-  if (id === 'neutral') return ['LIN', 'REC2020', '#8C8C92'];
   return ['C-41', '5500K', '#E2A13B'];
 }
 function prettyOutput(s) {
@@ -2270,7 +2286,6 @@ function prettyOutput(s) {
   if (fam === 'b&w') return 'Baryta FB';
   if (fam === 'reversal') return 'Lightbox';
   if (fam === 'instant') return 'Direct D50';
-  if (s.id === 'neutral') return 'Baseline';
   return 'Positive';
 }
 function miniHdSvg(hd) {
@@ -2292,7 +2307,8 @@ const BW_SHEET_STOCKS = [
 ];
 let vaultFilter = 'all';
 function renderVault() {
-  const all = PHYSICS.all_stocks.concat(BW_SHEET_STOCKS);
+  // The embedded reference data also includes a legacy digital baseline.
+  const all = PHYSICS.all_stocks.filter(s => s.family !== 'Baseline').concat(BW_SHEET_STOCKS);
   const list = all.filter(s => {
     const fam = (s.family || '').toLowerCase();
     if (vaultFilter === 'released') return !s.review && !s.bwLab;
@@ -2522,12 +2538,12 @@ $('#and-mode').addEventListener('click', e => {
 // =========================================================================
 const RECIPE_FIELDS = [
   ['"schema": "filmcomputer.photo.2"', 'photo.1 for pure film/print edits; auto-upgrades to photo.2 only when Finish edits are non-neutral.'],
-  ['"source_sha256": "a94f…c18e"', 'Pins the exact original RAW/TIFF bytes so --replay verifies you are developing the identical negative.'],
+  ['"source_sha256": "a94f…c18e"', 'Lets --replay verify that the source photograph matches the original file.'],
   ['"input_version": "camera-exposure-v2"', 'Locks Hasselblad X2D v2 curve, Galaxy S24U +1.75 EV profile, or DNG BaselineExposure tag 50730.'],
   ['"stock_revision": "portra400-endura-v3"', 'Pins the exact emulsion revision; older v1/v2 edits never silently shift when new fidelity upgrades ship.'],
   ['"renderer_sha256": "7b21…90e4"', 'Chains core renderer + asym-dir-v1 + two-pop-grain-v1 + partial-highlight-v2 + bayer-chroma-clean-v1 hashes.'],
   ['"assistant": { "intent": "auto", "ev": 0.0 }', 'Freezes the exact Lab Tech metering decision at export so replayed prints never drift.'],
-  ['"virtual": { "sha256": "…" }', 'Embeds all 25 Stock Lab virtual emulsion axes so any device replays custom stocks without local files.'],
+  ['"virtual": { "sha256": "…" }', 'Saves the 25 Stock Lab settings. Keep the source photograph with the recipe to replay your digital emulsion on another device.'],
 ];
 let curRec = 0;
 function renderRecipe() {
@@ -2599,7 +2615,7 @@ function drawBounds() {
 // SECTION 8: Interactive Parity Matrix
 // =========================================================================
 const PARITY_ROWS = [
-  ['45 Stocks (39 Color + 6 B&W Sheet · Lab) & 25-Negative Fidelity', 'Yes', 'Yes', 'Yes', 'Yes', 'Yes', 'core', false],
+  ['44 digital emulsions + Natural digital reference', 'Yes', 'Yes', 'Yes', 'Yes', 'Yes', 'core', false],
   ['Shared C++17 + LibRaw 0.22.2 Core (.fcp 0x4643500B + shared v2)', 'In-proc', 'In-proc', 'In-proc', 'NDK JNI', 'Py + C++', 'core', false],
   ['GPU Acceleration', 'Metal', 'Metal', 'Metal', 'GLES 3.0 Cam', 'Metal/CPU', 'core', true],
   ['Camera Exposure RAW Default (X2D v2, S24U +1.75, Tag 50730)', 'Yes', 'Yes', 'Yes', 'Yes', 'Yes', 'core', false],
@@ -2611,7 +2627,7 @@ const PARITY_ROWS = [
   ['Slide Lightbox / Lab Scan & Advanced Film Calibration', 'Lightbox def', 'Yes', 'Lightbox def', 'Lab Scan def', 'Yes', 'core', true],
   ['7 Color Spectral Wratten Filters & Interactive Data Sheet', 'Yes', 'Yes', 'Yes', 'Yes', 'Yes', 'core', false],
   ['Lab Tech Metering & 6 Intents', 'Vision', 'Vision', 'Vision', 'FaceDetector', 'Vision/Casc', 'work', false],
-  ['Stock Lab (25-Axis Virtual Emulsions)', 'Yes', '—', 'Yes', 'Yes', 'Replay', 'work', true],
+  ['Stock Lab (25-Axis Digital Emulsions)', 'Yes', '—', 'Yes', 'Yes', 'Replay', 'work', true],
   ['Finish Workspace (photo.2), Scopes, Loupe & Presets', 'Yes', '—', 'Yes', 'Local', 'CLI flags', 'work', true],
   ['Film Stock → Version Rollback Picker & E100/15D', 'Yes', '—', 'Yes', 'Replay only', 'CLI flags', 'work', true],
   ['Contact-Sheet Batch Sync, Lighting Groups & Batch Export', 'Yes', '—', 'Yes', '—', 'Single/--cmp', 'work', true],

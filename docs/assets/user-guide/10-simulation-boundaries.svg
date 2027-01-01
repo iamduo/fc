@@ -85,7 +85,7 @@
 <rect x="24" y="334" width="1112" height="160" rx="8" fill="#141418" stroke="#23232A"/>
 <text x="38" y="354" fill="#9A9AA2" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="600" letter-spacing="1.1">FUNDAMENTAL PHYSICAL &amp; ENGINEERING LIMITS</text>
 <text x="1122" y="354" text-anchor="end" fill="#E2A13B" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="600">DOCUMENTED BOUNDARIES</text>
-<text x="38" y="373" fill="#F3F2EE" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="13.5" font-weight="600">Honest Ceiling of RGB-Input Spectral Film Simulation</text>
+<text x="38" y="373" fill="#F3F2EE" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="13.5" font-weight="600">What RGB Can Tell Us About Light</text>
 <rect x="38" y="388" width="330" height="92" rx="6" fill="#070709" stroke="#23232A"/>
 <text x="50" y="407" fill="#5EBDFF" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="600">1. RGB-TO-81-BAND METAMERISM (p95 ΔE₀₀)</text>
 <text x="50" y="430" fill="#9A9AA2" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9">D55 Daylight</text>

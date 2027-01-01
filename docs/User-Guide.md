@@ -1,19 +1,25 @@
-# Film Computer · User Guide & Platform Reference
+<a id="film-computer--user-guide--platform-reference"></a>
 
-**Complete feature set, physical simulation architecture, and cross-platform reference** · Covers Mac (`Film Computer.app`), Mac Field (`Film Computer Field.app`), iPad (`FilmComputerPad`), Android (Darkroom + Spectral Camera), and CLI (`./film`).
+# Film Computer
 
-> **Interactive Optical Field Manual:** Open **[docs/UserGuide/index.html](UserGuide/index.html)** locally in any browser for live interactive labs (Darkroom / D50 Light Table switcher, real 81-band spectral & Wratten filter workbench, live 3×3 DIR matrix, procedural two-population grain loupe, draggable Vernier tape, and 45-emulsion vault).
-> **UI & Visual Design Standard:** See **[Film-Computer-Design-Standard.md](../Film-Computer-Design-Standard.md)** and its interactive specimen manual **[docs/Design-Standard/index.html](Design-Standard/index.html)**.
-> Looking for a quick step-by-step UI walkthrough? Start with **[Develop, Output and Finish](ScanGuide/README.md)**.
-> Looking for product philosophy, benchmarks, and research roadmap? See the **[Master Strategy](../Film-Computer-Strategy.md)**.
-> Looking for chronological engineering parity notes and build commands? See **[README.md](../README.md)**.
+**A darkroom for computational film.**<br>
+*Expose light. Develop color. Invent emulsions.*
+
+## User Guide & Platform Reference
+
+Film Computer is a digital darkroom for still photographs. Start with a RAW file, TIFF or JPEG. Choose a stock in **Develop**, decide how to print, scan or view it in **Output**, then make any final adjustments in **Finish**.
+
+- **First photograph** · Follow [Develop, Output and Finish](ScanGuide/README.md) or [try one photograph](../README.md#try-one-photograph).
+- **Interactive field manual** · Open [the offline guide](UserGuide/index.html) in a browser to explore exposure, filters, grain and the stock catalog.
+- **Platform reference** · This guide covers Mac, Mac Field, iPad, Android and the command line. See the [README](../README.md) for builds and parity notes.
+- **Further reading** · [Design standard](../Film-Computer-Design-Standard.md) · [Interactive design guide](Design-Standard/index.html) · [Product and research strategy](../Film-Computer-Strategy.md)
 
 ---
 
 ## Contents
 
-1. [What Film Computer Is (and How the Platform Fits Together)](#1-what-film-computer-is-and-how-the-platform-fits-together)
-2. [How Far the Simulation Goes: The 8-Stage Physical Pipeline](#2-how-far-the-simulation-goes-the-8-stage-physical-pipeline)
+1. [Computational Film](#1-computational-film)
+2. [Spectral Development in Eight Stages](#2-spectral-development-in-eight-stages)
    - [Stage 1 · RAW & Image Input (Camera Exposure)](#stage-1--raw--image-input-camera-exposure)
    - [Stage 2 · Pre-Film RAW Fidelity](#stage-2--pre-film-raw-fidelity)
    - [Stage 3 · 81-Band Spectral Reconstruction & Wratten Lens Filtration](#stage-3--81-band-spectral-reconstruction--wratten-lens-filtration)
@@ -22,13 +28,13 @@
    - [Stage 6 · Adjacency Effects & Two-Population Density-Varying Grain](#stage-6--adjacency-effects--two-population-density-varying-grain)
    - [Stage 7 · Enlarger Print, Lab Timing, Direct Scanner & Slide Viewing](#stage-7--enlarger-print-lab-timing-direct-scanner--slide-viewing)
    - [Stage 8 · Post-Development Finish, Geometry & Delivery](#stage-8--post-development-finish-geometry--delivery)
-3. [Film Stock Catalog (All 45 Emulsions)](#3-film-stock-catalog-all-45-emulsions)
+3. [Film Stock Catalog](#3-film-stock-catalog)
 4. [Darkroom Workflow & Feature Set](#4-darkroom-workflow--feature-set)
    - [Develop, Output & Finish Stages](#develop-output--finish-stages)
    - [Optical Instrument v3 Interface & Vernier Controls](#optical-instrument-v3-interface--vernier-controls)
    - [Spectral Lens Filters & Lab Balance](#spectral-lens-filters--lab-balance)
    - [Lab Tech (Photographic Intelligence)](#lab-tech-photographic-intelligence)
-   - [Stock Lab (Virtual Emulsions)](#stock-lab-virtual-emulsions)
+   - [Stock Lab and Digital Emulsions](#stock-lab-and-digital-emulsions)
    - [Finish Workspace, Scopes, Proofs & Presets](#finish-workspace-scopes-proofs--presets)
    - [Library, Rolls, Batch Editing, Lighting Groups & Export](#library-rolls-batch-editing-lighting-groups--export)
    - [Crop, Straighten & Metadata Preservation](#crop-straighten--metadata-preservation)
@@ -39,29 +45,46 @@
 
 ---
 
-## 1. What Film Computer Is (and How the Platform Fits Together)
+<a id="1-what-film-computer-is-and-how-the-platform-fits-together"></a>
 
-Film Computer is a **physics-based spectral darkroom** rather than a 3D LUT filter pack. Instead of applying a static RGB color transform to an already tone-mapped digital image, it starts from linear scene-referred camera radiance, reconstructs plausible 81-band spectra from 380 nm to 780 nm, exposes three separate silver-halide emulsion layers, scatters and reflects light inside the physical coating thickness, develops dye clouds with cross-layer chemical inhibition and physical silver grain, and then projects a 3,200 K enlarger lamp through the resulting cyan/magenta/yellow + orange-mask dyes onto photographic paper (or scans the negative directly with ISO Status M densitometry, or views a reversal slide against a D50 lightbox).
+## 1. Computational Film
+
+Computational film is a photographic medium made in software. Each stock is a **digital emulsion** that determines how light becomes an image. Film Computer estimates the light at each pixel across 81 wavelengths, then models how the emulsion responds to that exposure. We call this process **spectral development**.
+
+### One photograph, two ways to develop it
+
+| In Develop | In Output | What to look for |
+|---|---|---|
+| Choose **Portra 400** to make a **digital negative**. | Switch from **Endura** to **Lab Scan M**. | Compare the contrast of a paper print with a direct scan of the same negative. |
+| Choose **Ektachrome 100** to make a **digital transparency**. | Switch from **Lightbox** to **Lab Scan**. | Look at the brightest areas. Lightbox shows the tint of the clear film base. Lab Scan treats that base as white. |
+
+Try moving **Film Exposure** in Develop. It changes how much light reaches the emulsion. Now leave that setting alone and change the output. You’re viewing the same developed image a different way.
+
+A **film simulation** models a particular physical stock, such as Ektachrome 100. The name tells you which film inspired the model. [Independent measurements](#7-simulation-boundaries--deliberate-non-defaults) are needed to say how closely it matches. Computational film also includes **Original 01**, an emulsion created in Film Computer, and the stocks you design in [Stock Lab](#stock-lab-and-digital-emulsions).
+
+**Keep the source and the recipe together.** A DNG is a source file. The digital negative or transparency is the image formed during development. A TIFF or JPEG export shows your chosen output. The `.film.json` recipe records the settings you need to develop the source again.
 
 ### Single Source of Truth Across Five Interfaces
 
 ![Figure 01 · Single Source of Truth Across Five Interfaces](assets/user-guide/01-platform-architecture.svg)
 
-All five interfaces share the same mathematical model and produce bit-compatible `.film.json` recipes:
+All five interfaces share a development model and exchange `.film.json` recipes. Film Computer uses lookup tables (LUTs) to speed up individual steps, including film exposure and printing. Other steps, such as halation, depend on the light in neighboring pixels. A single RGB lookup table cannot capture that spatial behavior.
 
 | Layer | Implementation | Role |
 |---|---|---|
 | **Computational Reference** | Python (`filmcomputer/*.py`) | Double-precision spectral integration, profile compilation, CLI `./film`, private visual log, and golden parity reference. |
 | **Shared Native Core** | C++17 + Objective-C++ + Metal + LibRaw 0.22.2 (`native/iPad/Core/`, `filmcomputer/*_kernel.cpp`, `*.hpp`) | Compiled directly into Mac (`Film Computer.app`), Mac Field (`Film Computer Field.app`), iPad (`FilmComputerPad`), and Android JNI (`libfilmcomputer_jni.so`, `arm64-v8a` & `x86_64`). Zero runtime Python dependency in native apps. |
-| **Calibration Packs (`.fcp` / `0x4643500B`)** | Packed by `native/iPad/prepare.py` | Compact binary material packs (`shared.fcp` `0x46435332` global spectral mesh + 4 illuminant SPDs, plus 45 `<stock>.fcp` files embedding all 5 negative output calibrations including `drum_scan`, asymmetric 3×3 DIR matrices, two-population grain tables, layered halation tables, and 6 81-band B&W silver-halide sheet packs; `catalog.json` metadata & camera profiles). |
+| **Calibration Packs (`.fcp` / `0x4643500B`)** | Packed by `native/iPad/prepare.py` | Compact binary material packs (`shared.fcp` `0x46435332` global spectral mesh + 4 illuminant SPDs, plus per-stock `<stock>.fcp` files embedding all 5 negative output calibrations including `drum_scan`, asymmetric 3×3 DIR matrices, two-population grain tables, layered halation tables, and 6 81-band B&W silver-halide sheet packs; `catalog.json` metadata & camera profiles). |
 | **GPU Real-Time Preview** | Metal (`Preview.metal` on Mac/iPad; `preview.metal` in Python) & OpenGL ES 3.0 (`SpectralGlRenderer.kt` on Android Camera) | Interactive ~2 ms previews on Apple GPUs (verified to ≤ 1 LSB / 16-bit vs CPU across all 39 stocks) and live Camera2 viewfinder rendering on Android. |
 | **Recipe Exchange (`.film.json`)** | `filmcomputer.photo.1` & `filmcomputer.photo.2` | Self-verifying JSON sidecars pinning source SHA-256, RAW exposure mode/anchor, stock revision, exact renderer SHA-256, Lab Tech decision, Stock Lab variation, crop/straighten geometry, and optional Finish edits. |
 
 ---
 
-## 2. How Far the Simulation Goes: The 8-Stage Physical Pipeline
+<a id="2-how-far-the-simulation-goes-the-8-stage-physical-pipeline"></a>
 
-![Figure 02 · Eight-Stage Physical Simulation Pipeline](assets/user-guide/02-pipeline-overview.svg)
+## 2. Spectral Development in Eight Stages
+
+![Figure 02 · From the source photograph to the finished image](assets/user-guide/02-pipeline-overview.svg)
 
 ```text
 RAW Bayer / X-Trans Mosaic (or Wide 16-bit TIFF / SDR)
@@ -88,7 +111,7 @@ RAW Bayer / X-Trans Mosaic (or Wide 16-bit TIFF / SDR)
   │             ├─ Negatives (Scan): ISO Status M Densitometry → Matched Dye Unmixing → ACES RRT/ODT (Lab Scan M)
   │             ├─ Reversal Slides: Bare D50 Lightbox or Clear-Base-Normalized Lab Scan
   │             ├─ Instant (FP-100C): Direct D50 Peel-Apart Positive Print
-  │             └─ Original 01 / Neutral: Authored Positive / Linear Rec.2020 Display Shoulder
+  │             └─ Original 01 / Natural: Original Positive / Digital Reference
   │
   └─[Stage 8] Optional Digital Finish (filmcomputer.photo.2) + Linear Crop/Straighten + Gamut Compression → 8/16-bit sRGB + EXIF
 ```
@@ -209,7 +232,7 @@ Each emulsion layer converts log-10 relative exposure `h = log10(E / 0.18) + shi
 *Source:* `filmcomputer/papers.py`, `filmcomputer/balance.py`, `filmcomputer/slide_view.py`
 
 - **Negative Optical Enlarger Printing (33³ Printer LUT + 49³–81³ Display LUT):**
-  - A 3,200 K tungsten enlarger lamp passes through dichroic cyan/magenta/yellow filtration (controlled by **Warmth** and **Tint**), transmits through the negative's 81-band cyan/magenta/yellow dye spectra + orange masking couplers, exposes a real photographic print medium (**Kodak Portra Endura**, **Fujifilm Crystal Archive Type II**, or **Kodak 2383** theatrical motion-picture print stock), develops the paper's own H&D curves, and views the reflection/projection print under **D50** lighting.
+  - Film Computer models a 3,200 K enlarger lamp shining through color filters and the digital negative. **Warmth** and **Tint** control the filtration. The model uses 81 wavelengths to calculate how much light passes through the dyes and mask, then applies the response curves of **Kodak Portra Endura**, **Fujifilm Crystal Archive Type II** or **Kodak 2383** print stock.
   - **Higher Print Exposure / Printer Exposure darkens the print**—just like a real darkroom enlarger timer.
 - **Direct Negative Scanning (`Lab Scan M` & `4×5 Drum Scan`):**
   - **Lab Scan M** skips photographic paper entirely and digitizes the simulated negative through **ISO 5-3 Status M spectral densitometry**, exact 3×3 Jacobian dye unmixing (matched to asymmetric DIR with `scanStrength = 0`), midtone slope normalization, datasheet-solved ColorChecker matrix, and Stephen Hill's ACES RRT+ODT tone curve pinned to exact `0.18` middle gray. Higher **Scan Balance** darkens the scan.
@@ -223,9 +246,11 @@ Each emulsion layer converts log-10 relative exposure `h = log10(E / 0.18) + shi
   - Switching **Lab balance** to **One-light** (RAW only) locks fixed daylight decode on every stock and disables Lab Timing (`0%`, strict `3200 K` enlarger on tungsten stocks—ideal for pairing with an `85B` filter outdoors).
 - **Reversal Slides (`Lightbox` vs `Lab Scan`):**
   - **Lightbox** (default for new slide edits on Mac/iPad) sets the uncovered D50 lamp to white, so clear film base density and tint remain visible just like holding a slide on a light table.
-  - **Lab Scan** normalizes clear film (`D_min`) to white and unlocks the digital Finish workspace. Both views share the same developed slide and **Advanced Film Calibration**.
-- **Instant (`FP-100C`), Original 01 & Neutral:**
-  - **FP-100C** is a direct D50 peel-apart positive print (no paper controls). **Original 01** is an authored positive emulsion independent of external profile archives. **Neutral** bypasses film/optics completely and applies a clean Rec.2020 display shoulder at matching exposure for A/B comparison.
+  - **Lab Scan** normalizes clear film (`D_min`) to white and unlocks the digital Finish workspace. Both views share the same digital transparency and **Advanced Film Calibration**.
+- **Instant and original emulsions**
+  - **FP-100C** models a peel-apart positive print viewed under D50 light. **Original 01** is a positive emulsion designed in Film Computer.
+- **Digital reference**
+  - Choose **Natural** to compare a photograph with and without film. Older recipes that specify **Neutral** retain their original rendering.
 
 ### Stage 8 · Post-Development Finish, Geometry & Delivery
 
@@ -237,13 +262,19 @@ Each emulsion layer converts log-10 relative exposure `h = log10(E / 0.18) + shi
 
 ---
 
-## 3. Film Stock Catalog (All 45 Emulsions)
+<a id="3-film-stock-catalog-all-45-emulsions"></a>
 
-![Figure 07 · Emulsion Vault — Emulsions Grouped by Family](assets/user-guide/07-emulsion-vault.svg)
+## 3. Film Stock Catalog
 
-All 45 stocks are grouped by family in the **Emulsion Vault** picker across Mac, Field, iPad, Android, and CLI (`13` Released, `26` Under Review, and `6` opt-in **B&W Sheet · Lab** emulsions appended after existing indices so saved indices never shift). Every color negative defaults to its stock-native output and can switch freely among all 5 outputs (`Endura`, `Crystal Archive`, `Kodak 2383`, `Lab Scan M`, `4×5 Drum Scan`).
+The catalog includes **44 digital emulsions**. There are 12 released stocks, 26 under review and 6 opt-in black-and-white sheet films. **Natural** is a separate digital reference in the picker and in **Compare**.
 
-### Released Stocks (13)
+![Figure 07 · Color stocks and the Natural reference, grouped by family](assets/user-guide/07-emulsion-vault.svg)
+
+Every color negative opens with a default output. You can switch between **Endura**, **Crystal Archive**, **Kodak 2383**, **Lab Scan M** and **4×5 Drum Scan** without changing the digital negative.
+
+<a id="released-stocks-13"></a>
+
+### Released Stocks (12)
 
 | Family | Stock | CLI ID | Current Revision | Native Output / View | Key Characteristics |
 |---|---|---|---|---|---|
@@ -259,9 +290,10 @@ All 45 stocks are grouped by family in the **Emulsion Vault** picker across Mac,
 | **Reversal** | Kodak Kodachrome 64 | `kodachrome64` | `kodachrome64-v3-lightbox` / `v2` | Lightbox / Lab Scan | K-14 archival slide palette with crisp contrast and warm highlights. |
 | **Instant** | Fujifilm FP-100C | `fp100c` | `fp100c-v1` | Direct D50 print | Classic peel-apart instant positive print. |
 | **Original** | Original 01 | `original` | `original01-v2` | Direct positive | Authored Film Computer positive with cool shadows, warm highlights, broad shoulder. |
-| **Baseline** | Neutral | `neutral` | `neutral-v1` | Linear sRGB baseline | Film-free Rec.2020 display shoulder at matching exposure for clean A/B comparison. |
 
-### Under Review Stocks (26 — Datasheet-Proven Emulsions)
+<a id="under-review-stocks-26--datasheet-proven-emulsions"></a>
+
+### Stocks Under Review (26)
 
 Categorized into three sub-groups in the Emulsion Vault picker across all platforms:
 
@@ -328,14 +360,17 @@ Open the active stock name on the deck to access **Film Stock** and **Film Setti
 - **6 Intents:** `Auto`, `Preserve` (holds balance), `Portrait` (prioritizes skin/face), `Low Key`, `High Key`, and `Silhouette` (protects deliberate dark silhouettes across stock changes).
 - **Explicit Controls & Safety:** Lock any axis (`Exposure`, `Paper`, `Warmth`, `Tint`) to pin its total across re-metering; unlocked manual offsets always layer cleanly on top; click **Mark subject** to weight metering on a specific ROI; backlit frames trigger optional 3-up **Test Strips** (`⅓`, `½`, or `1 EV` intervals); display-limited SDR files automatically abstain from unsafe pushes; every exported `.film.json` freezes the exact decision so replayed prints never shift.
 
-### Stock Lab (Virtual Emulsions)
+<a id="stock-lab-virtual-emulsions"></a>
+
+### Stock Lab and Digital Emulsions
 
 *Source:* `filmcomputer/stock_lab.py`, `native/StockLab.swift`, `native/StockFigures.swift`, `native/iPad/Core/Draft.hpp`
 
-Open **Film Stock → Open in Stock Lab…** on any film stock to modify its underlying chemistry live on a virtual draft:
+Choose a film, then select **Film Stock → Open in Stock Lab…** to design your own digital emulsion. Start by moving one layer’s **Sensitivity Peak**. Compare the draft against the starting stock on the same photograph. The original stock stays intact.
+
 - **25 Physical Axes:** Per-channel (`r`, `g`, `b`) **Sensitivity Peak** (nm), **Width**, **Curve Shift**, **Contrast**, **Maximum Density**, **Dye Peak** (nm), **Dye Spread**, **Dye Strength**, plus global **Interlayer Interaction** (which proportionally scales the asymmetric 3×3 DIR matrix `dirK` and recalculates two-population grain calibration on color negatives).
 - **Interactive Diagnostics:** 3-layer emulsion schematic, 81-band wavelength scrubber (`380–780 nm`), gray exposure tester, full sensitometry/dye data sheets, 5-variation live strip, and before/after wipe comparison.
-- **Self-Contained Portability:** Save named copies to local **My Stocks** or apply once; exported `.film.json` recipes embed the exact `virtual` parameters and deterministic SHA-256 fingerprint so another device can replay your custom emulsion without needing your local library.
+- **Save or apply** · Keep a named copy in **My Stocks** or apply the draft once. The `.film.json` recipe embeds the `virtual` parameters and SHA-256 fingerprint. Another device can replay the emulsion with the source photograph and recipe, even without your local stock library.
 
 ### Finish Workspace, Scopes, Proofs & Presets
 
@@ -404,7 +439,7 @@ Film Computer **never silently alters an existing saved edit or exported recipe*
 
 ![Figure 10 · Simulation Boundaries, Safe Global Upgrades vs. Deliberate Non-Defaults](assets/user-guide/10-simulation-boundaries.svg)
 
-Knowing what a simulator **intentionally leaves out** (and where physics stops) is just as important as knowing what it models.
+A stock model can follow published measurements and still differ from a particular roll. The original spectrum cannot be uniquely recovered from RGB. The [physical validation plan](../research/Physical-validation.md) calls for independent comparisons under documented exposure, processing and viewing conditions. Those comparisons are still pending.
 
 ### Tested Research Ideas Deliberately Kept Out of Default Looks
 
@@ -430,7 +465,7 @@ During controlled experiments on 102 MP Hasselblad X2D `.3FR` scenes and spectra
 
 | Capability | Mac (`Film Computer.app`) | Mac Field | iPad (`FilmComputerPad`) | Android | CLI (`./film`) |
 |---|---|---|---|---|---|
-| **45 Stocks (6+19 Neg, 4+7 Slide, 6 B&W Sheet · Lab, Instant, Original, Neutral)** | Yes | Yes | Yes | Yes | Yes |
+| **44 digital emulsions (25 negative, 11 reversal, 6 B&W, instant, Original 01) + Natural** | Yes | Yes | Yes | Yes | Yes |
 | **25-Negative Fidelity (`T1.2` + `T2.1` + `T1.3`)** | Yes (default) | Yes (default) | Yes (default) | Yes (default) | Yes (default) |
 | **Shared Native C++17 + LibRaw 0.22.2 Core (`.fcp` `0x4643500B` + `shared.fcp` v2)** | Yes (in-process) | Yes (in-process) | Yes (in-process) | Yes (NDK JNI) | Python ref + C++17 |
 | **GPU Acceleration** | Metal GPU | Metal GPU | Metal GPU | OpenGL ES 3.0 (Live Camera) / CPU (Develop) | Metal (via worker) / CPU |
@@ -444,7 +479,7 @@ During controlled experiments on 102 MP Hasselblad X2D `.3FR` scenes and spectra
 | **7 Color Spectral Wratten Filters & Interactive Filter Data Sheet** | Yes | Yes | Yes | Yes | Yes (`--filter`) |
 | **Tungsten 40% Lab Timing & RAW One-Light** | Yes | Yes | Yes | Yes | Yes (`--one-light`) |
 | **Lab Tech Metering & Intents** | Yes (Apple Vision) | Yes (Apple Vision) | Yes (Apple Vision) | Yes (`FaceDetector`) | Yes (Vision / cascade) |
-| **Stock Lab (25-Axis Virtual Emulsions)** | Yes | — | Yes | Yes | Via recipe replay |
+| **Stock Lab (25-Axis Digital Emulsions)** | Yes | — | Yes | Yes | Via recipe replay |
 | **Finish Workspace (`filmcomputer.photo.2`), Scopes, Loupe, Proofs & Presets** | Yes | — | Yes | Yes (local proofs/presets) | Yes (`--scan-*` flags) |
 | **Film Stock → Version Rollback Picker & Opt-In Experiments (E100 / 15D)** | Yes | — | Yes | Legacy replay & saved-edit preservation (no UI picker) | Yes (`--legacy-negative`, `--stock-variant`) |
 | **Crop, Straighten (`±45°`), Rotate & Flip** | Yes | Crop | Yes | Crop UI; geometry recipe/store round-trip | Via recipe replay |
