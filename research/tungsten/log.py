@@ -77,12 +77,7 @@ def record(root, revision, note):
     controls = [accepted[0], accepted[-1]]
     controls += [r for r in earlier if r["stocks"][KEY]["revision"].startswith("cinestill800t-independent-")]
     anchor = root / "anchor"
-    source = plan["source"]
-    preview, native = photo.load(anchor / source["name"], expected=source["sha256"],
-                                 anchor=source["anchor_ev"], edge=plan["edge"], with_native=True)
-    if (preview.summary() != source or visual_log.pixels(preview) != plan["overview"]
-            or visual_log.pixels(native) != plan["native"]):
-        raise ValueError("Pinned decode changed")
+    preview, native = visual_log.pinned(root, plan)
     next_id = f"{int(runs[-1]['id']) + 1:06d}"
     run = dict(id=next_id, created=datetime.now(timezone.utc).isoformat(),
                label=f"Independent 800T · R{revision}", experiment=True,

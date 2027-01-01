@@ -796,6 +796,11 @@ static int decodeRaw(const char *path, int previewEdge, int oneLight,
         float effVigStrength = (lensShading > 0.0f && dngTags.vignette.valid)
             ? dngTags.vignette.effectiveStrength(lensShading, dngTags.fnumber) : 0.0f;
 
+        // Both highlight paths must see the same mosaic as demosaicing.
+        if (bayerChromaClean) {
+            applyBayerChromaClean(*raw, oneLight != 0);
+            if (pad_zoom_is_cancelled(cancelToken)) return PAD_RAW_CANCELLED;
+        }
         shared_ptr<fc15d::RecoveryMap> recovery;
         if (highlightPack && *highlightPack) {
             recovery = analyzeHighlight15D(*raw, oneLight, highlightPack);
@@ -803,10 +808,6 @@ static int decodeRaw(const char *path, int previewEdge, int oneLight,
             if (pad_zoom_is_cancelled(cancelToken)) return PAD_RAW_CANCELLED;
         }
         raw->recycle_datastream();
-        if (!recovery && bayerChromaClean) {
-            applyBayerChromaClean(*raw, oneLight != 0);
-            if (pad_zoom_is_cancelled(cancelToken)) return PAD_RAW_CANCELLED;
-        }
         shared_ptr<fc::partial::Map> partialMap;
         const uint16_t *rawVisible = nullptr;
         if (!recovery && highlightRecovery) {

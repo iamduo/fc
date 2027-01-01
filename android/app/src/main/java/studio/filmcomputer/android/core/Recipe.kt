@@ -110,6 +110,7 @@ object RecipeCodec {
                 put("raw_exposure", edit.rawExposure.wire)
                 put("raw_profile_version", edit.rawProfileVersion)
                 if (edit.rawBradford) put("raw_bradford", true)
+                if (edit.rawChromaClean) put("raw_chroma_clean", true)
                 val ls = edit.lensShading.coerceIn(0.0, 1.0)
                 if (ls > 1e-4) put("lens_shading", kotlin.math.round(ls * 1000.0) / 1000.0)
             }
@@ -389,6 +390,7 @@ object RecipeCodec {
             rawExposure = rawExposure,
             rawProfileVersion = rawProfileVersion,
             rawBradford = rawBradford,
+            rawChromaClean = isRaw && s.optBoolean("raw_chroma_clean", false),
             lensShading = lensShading,
             recipeAnchor = null,
             paper = stock.overridePaper(paper, catalog),

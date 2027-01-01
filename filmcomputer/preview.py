@@ -256,7 +256,7 @@ def render(recipe, display, settled, checkpoint, cache=None, *, crop=None, targe
         sample = (flat[:3].tobytes(), flat[-3:].tobytes()) if flat.size >= 3 else ()
         source_key = (id(rgb), display.digest, display.anchor, cfg.raw_exposure, cfg.auto_exposure,
                       cfg.raw_profile_version, cfg.highlight_variant, cfg.use_highlight_recovery,
-                      cfg.use_bayer_chroma_clean, cfg.raw_bradford, cfg.lens_shading,
+                      cfg.use_raw_chroma_clean, cfg.raw_bradford, cfg.lens_shading,
                       rgb.shape, display.info.get('decoder'), sample)
         result = metal.checked_render(rgb, cfg, tables, checkpoint,
                                       source_key=source_key, crop=crop_box, out_size=out_size)
@@ -353,7 +353,7 @@ def detail(recipe, photo, x, y, width, height, checkpoint):
     tile = np.ascontiguousarray(photo.rgb[top:bottom, left:right], dtype=np.float32)
     source_key = (id(photo.rgb), photo.digest, photo.anchor, cfg.raw_exposure, cfg.auto_exposure,
                   cfg.raw_profile_version, cfg.highlight_variant, cfg.use_highlight_recovery,
-                  cfg.use_bayer_chroma_clean, cfg.raw_bradford, cfg.lens_shading,
+                  cfg.use_raw_chroma_clean, cfg.raw_bradford, cfg.lens_shading,
                   photo.rgb.shape, left, top, right, bottom)
     return metal.checked_render(
         tile, cfg, exact_tables, checkpoint,

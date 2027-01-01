@@ -95,6 +95,7 @@ struct Recipe: Codable {
         let enlarger_burn: EnlargerBurn?
         let raw_exposure: RAWExposure?
         let raw_profile_version: Int?
+        let raw_chroma_clean: Bool?
         let raw_bradford: Bool?
         let lens_shading: Double?
         let paper: String?
@@ -160,6 +161,7 @@ struct Recipe: Codable {
                             enlarger_burn: edit.activeEnlargerBurn,
                             raw_exposure: frame.raw ? edit.rawExposure ?? .camera : nil,
                             raw_profile_version: frame.raw ? edit.rawProfileVersion ?? 1 : nil,
+                            raw_chroma_clean: frame.raw && edit.rawChromaClean == true ? true : nil,
                             raw_bradford: (frame.raw && edit.useRawBradford) ? true : nil,
                             lens_shading: (frame.raw && edit.lensShadingStrength > 1e-4) ? (edit.lensShadingStrength * 1000).rounded() / 1000 : nil,
                             paper: stock.overridePaper(edit.paper), virtual: edit.virtual)
@@ -246,6 +248,7 @@ struct Recipe: Codable {
                         areaGrain: s.area_grain ?? (s.stock_grain == true && s.virtual == nil),
                         wideTIFF: s.wide_tiff ?? false, oneLight: s.one_light == true ? true : nil,
                         autoExposure: automatic, rawExposure: base, rawProfileVersion: profileVersion,
+                        rawChromaClean: frame.raw && s.raw_chroma_clean == true ? true : nil,
                         rawBradford: s.raw_bradford == true ? true : nil,
                         lensShading: (s.lens_shading ?? 0.0) > 1e-4 ? s.lens_shading : nil,
                         paper: frame.stocks[index].overridePaper(s.paper),

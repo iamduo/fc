@@ -214,7 +214,8 @@ def pinned(root, plan):
     source = plan['source']
     options = dict(raw_exposure=source.get('raw_exposure', 'linear'),
                    auto_exposure=source.get('auto_exposure', True),
-                   raw_profile_version=source.get('raw_profile_version', 1))
+                   raw_profile_version=source.get('raw_profile_version', 1),
+                   bayer_chroma_clean_enabled=source.get('bayer_chroma_clean', False))
     preview, native = photo.load(root / 'anchor' / source['name'], edge=plan['edge'], with_native=True,
                                  expected=source['sha256'], anchor=source['anchor_ev'], **options)
     summary = preview.summary()
@@ -266,8 +267,9 @@ def record(root, label, note, *, experiment=False, isolate=False, grain_trial=No
             if stock_grain and Settings(**params).stock != 'neutral':
                 probe_params['stock_grain'] = True
             probe_cfg = Settings(**probe_params)
-            if (probe_cfg.use_highlight_recovery or probe_cfg.use_bayer_chroma_clean) and plan['source'].get('latitude') == 'raw':
-                pair_key = (probe_cfg.use_highlight_recovery, probe_cfg.use_bayer_chroma_clean)
+            if plan['source'].get('latitude') == 'raw' and (
+                    probe_cfg.use_highlight_recovery or probe_cfg.use_raw_chroma_clean != bool(plan['source'].get('bayer_chroma_clean'))):
+                pair_key = (probe_cfg.use_highlight_recovery, probe_cfg.use_raw_chroma_clean)
                 if pair_key not in raw_pairs:
                     src = plan['source']
                     opts = dict(raw_exposure=src.get('raw_exposure', 'linear'),

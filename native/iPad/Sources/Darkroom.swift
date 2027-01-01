@@ -54,7 +54,7 @@ struct MeterKey: Hashable {
         wideTIFF = edit.wideTIFF == true
         oneLight = frame.raw && edit.oneLight == true
         highlightRecovery = frame.raw && edit.useHighlightRecovery
-        bayerChromaClean = frame.raw && edit.useBayerChromaClean
+        bayerChromaClean = frame.raw && edit.useRawChromaClean
         asymmetricDir = edit.useAsymmetricDir
         devProcess = edit.activeDevProcess
         sceneLight = edit.activeSceneLight
@@ -1149,7 +1149,7 @@ actor Darkroom {
         return WorkingKey(id: frame.id, wideTIFF: isTIFF && edit.wideTIFF == true,
                           oneLight: frame.raw && edit.daylightGate,
                           highlightRecovery: frame.raw && edit.useHighlightRecovery,
-                          bayerChromaClean: frame.raw && edit.useBayerChromaClean,
+                          bayerChromaClean: frame.raw && edit.useRawChromaClean,
                           rawBradford: frame.raw && edit.useRawBradford,
                           lensShadingMilli: frame.raw ? Int((edit.lensShadingStrength * 1000).rounded()) : 0,
                           anchor: edit.inputAnchor(frame),
@@ -1216,10 +1216,10 @@ actor Darkroom {
         }
         let folder = Frame.root.appendingPathComponent(id)
         let profile = isRaw ? CameraExposure.profile(target) : CameraExposure()
-        let freshImport = Edit(otherFamilyAssist: isRaw ? false : nil, assisted: !isRaw)
+        let freshImport = Edit.fresh(raw: isRaw)
         let original = try Raster.read(target, anchor: profile.anchor, previewEdge: previewEdge, cameraCurve: profile.curve,
                                        highlightRecovery: isRaw && freshImport.useHighlightRecovery,
-                                       bayerChromaClean: isRaw && freshImport.useBayerChromaClean)
+                                       bayerChromaClean: isRaw && freshImport.useRawChromaClean)
         let crop = isRaw ? Framing.cameraCrop(cameraMetadata(target)) : nil
         let frame = Frame(id: id, name: name ?? url.deletingPathExtension().lastPathComponent, file: file,
                           width: original.nativeWidth, height: original.nativeHeight, anchor: original.anchor,

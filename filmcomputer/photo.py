@@ -165,7 +165,7 @@ class Photo:
 def load(path, *, edge=1440, anchor=None, expected=None, with_native=False, wide_tiff=True,
          one_light=False, daylight_gate=None, auto_exposure=False, raw_exposure='camera',
          raw_profile_version=camera_exposure.CURRENT_VERSION, highlight_variant=None,
-         highlight_recovery=False, bayer_chroma_clean_enabled=False,
+         highlight_recovery=False, bayer_chroma_clean_enabled=True,
          raw_bradford=False, lens_shading_strength=0.0, lens_shading_model=None):
     """Apply one input transform. Auto and Linear RAW bypass the camera profile."""
     if raw_exposure not in ('camera', 'linear'):raise ValueError('Unknown RAW exposure mode')
@@ -187,9 +187,9 @@ def load(path, *, edge=1440, anchor=None, expected=None, with_native=False, wide
         use_bradford = bool(raw_bradford and not use_daylight and dng_info is not None and dng_info.bradford_recommended())
         with rawpy.imread(str(path)) as raw:
             ratio=_scene_wb_ratio(raw)
-            hl_raw=highlight15d.capture_raw(raw) if hl_pack is not None else None
-            if bayer_chroma_clean_enabled and hl_pack is None:
+            if bayer_chroma_clean_enabled:
                 bayer_chroma_clean.apply_raw_inplace(raw,use_daylight=use_daylight)
+            hl_raw=highlight15d.capture_raw(raw) if hl_pack is not None else None
             user_black = raw_color.subifd_zero_black_fix(path, raw)
             post_kw = dict(
                 use_camera_wb=not use_daylight, use_auto_wb=False, no_auto_bright=True,
@@ -227,7 +227,7 @@ def load(path, *, edge=1440, anchor=None, expected=None, with_native=False, wide
             if use_daylight:
                 info['daylight_gate']=True
                 if ratio is not None:info['scene_wb']=ratio
-            if bayer_chroma_clean_enabled and hl_pack is None:
+            if bayer_chroma_clean_enabled:
                 info['bayer_chroma_clean']=True
             # Meter exposure anchor on the unboosted linear RAW so switching
             # highlight recovery on or off keeps scene exposure steady.

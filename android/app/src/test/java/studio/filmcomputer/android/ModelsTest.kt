@@ -17,6 +17,7 @@ import studio.filmcomputer.android.core.Edit
 import studio.filmcomputer.android.core.Frame
 import studio.filmcomputer.android.core.Framing
 import studio.filmcomputer.android.core.LibraryStore
+import studio.filmcomputer.android.core.MeterCacheKey
 import studio.filmcomputer.android.core.BWContrastFilter
 import studio.filmcomputer.android.core.BWPaperTone
 import studio.filmcomputer.android.core.DevProcessMode
@@ -573,9 +574,18 @@ class ModelsTest {
         assertTrue(v3Settings.getBoolean("two_pop_grain"))
         assertTrue(v3Settings.getBoolean("highlight_recovery"))
         assertTrue(v3Settings.getBoolean("bayer_chroma_clean"))
+        assertTrue(v3Settings.getBoolean("raw_chroma_clean"))
         val v3Replay = RecipeCodec.decodeAndReplay(v3Json, frame, catalog)
         assertTrue(v3Replay.useFullFidelity(portra))
         assertEquals(v3Obj.getString("renderer_sha256"), v3Replay.model(portra, catalog))
+        v3Settings.remove("raw_chroma_clean")
+        val oldV3 = RecipeCodec.decodeAndReplay(v3Obj.toString(), frame, catalog)
+        assertFalse(oldV3.rawChromaClean)
+        assertTrue(oldV3.useRawChromaClean(portra))
+        assertFalse(oldV3.useRawChromaClean(slide))
+        assertFalse(oldV3.copy(stockGrain = true).useRawChromaClean(portra))
+        assertTrue(fresh.copy(stockGrain = true).useRawChromaClean(portra))
+        assertTrue(fresh.copy(areaGrain = false).useRawChromaClean(portra))
 
         // Legacy saved Android edit without fidelity keys must NOT silently upgrade.
         val tmpDir = kotlin.io.path.createTempDirectory("fc-fid-store").toFile()
@@ -592,7 +602,69 @@ class ModelsTest {
             assertFalse(v2Obj.getJSONObject("settings").has("asymmetric_dir"))
             val v2Replay = RecipeCodec.decodeAndReplay(v2Json, frame, catalog)
             assertFalse(v2Replay.useAnyFidelity(portra))
+            assertFalse(v2Replay.useRawChromaClean(portra))
             assertEquals("portra400-endura-v2", v2Replay.revision(portra, catalog))
+        } finally {
+            tmpDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun rawChromaCleanupFollowsTheInputAcrossProfilesAndPreservesLegacyEdits() {
+        val stocks = listOf(
+            "original" to "Original", "neutral" to "Baseline", "natural" to "Baseline",
+            "ektachrome100" to "Reversal", "acros100" to "B&W", "fp100c" to "Instant",
+        ).map { (id, family) ->
+            Stock(
+                id = id, name = id, family = family, model = "m-$id", fast = "f-$id", revision = "$id-v1",
+                axes = null, baseline = null, areaModel = "area-$id", areaRevision = "$id-v2",
+                grainModel = null, grainRevision = null, grainScale = 1.0,
+            )
+        }
+        val catalog = Catalog(
+            stocks = stocks, raw = setOf("3fr"), compatible = emptyList(), lenses = emptyList(),
+            lensModel = "", balanceModel = "", paperModels = emptyMap(), inputVersion = "iv1", transform = "tr",
+        )
+        val frame = Frame("test-raw", "shot", "original.3FR", 4000, 3000, 0.0, 0L, sourceUri = "content://shot")
+        val fresh = frame.freshEdit(catalog)
+        for ((index, stock) in stocks.withIndex()) {
+            val edit = fresh.copy(index = index, finish = fresh.finish.copy(grain = 0.0))
+            val recipe = JSONObject(RecipeCodec.encode(frame, edit, Decision(), catalog))
+            val settings = recipe.getJSONObject("settings")
+            assertTrue(settings.getBoolean("raw_chroma_clean"))
+            assertFalse(settings.has("bayer_chroma_clean"))
+            assertTrue(RecipeCodec.decodeAndReplay(recipe.toString(), frame, catalog).useRawChromaClean(stock))
+
+            // Older recipes have the same renderer hash and stock revision, but skip RAW cleanup.
+            settings.remove("raw_chroma_clean")
+            val legacy = RecipeCodec.decodeAndReplay(recipe.toString(), frame, catalog)
+            assertFalse(legacy.useRawChromaClean(stock))
+            assertFalse(JSONObject(RecipeCodec.encode(frame, legacy, Decision(), catalog))
+                .getJSONObject("settings").has("raw_chroma_clean"))
+        }
+        val jpeg = frame.copy(file = "original.jpg")
+        assertFalse(jpeg.freshEdit(catalog).rawChromaClean)
+        assertFalse(JSONObject(RecipeCodec.encode(jpeg, fresh, Decision(), catalog))
+            .getJSONObject("settings").has("raw_chroma_clean"))
+        val assisted = fresh.copy(assisted = true)
+        val legacy = assisted.copy(rawChromaClean = false)
+        assertFalse(MeterCacheKey.from(frame, assisted, catalog) == MeterCacheKey.from(frame, legacy, catalog))
+        assertEquals(MeterCacheKey.from(jpeg, assisted, catalog), MeterCacheKey.from(jpeg, legacy, catalog))
+
+        val tmpDir = kotlin.io.path.createTempDirectory("fc-raw-clean").toFile()
+        try {
+            val store = LibraryStore(tmpDir)
+            store.saveFrame(frame)
+            assertTrue(store.loadEdit(store.loadFrames().single(), catalog, 0).rawChromaClean)
+            store.saveFrame(frame.copy(defaultRawChromaClean = false))
+            assertFalse(store.loadEdit(store.loadFrames().single(), catalog, 0).rawChromaClean)
+            store.saveEdit(frame.id, fresh)
+            assertEquals(fresh, store.loadEdit(frame, catalog, 0))
+            // Older nonnegative edits can carry an inactive, true negative-only flag.
+            val old = store.encodeEdit(fresh).apply { remove("rawChromaClean") }
+            val restored = store.decodeEdit(old)
+            assertTrue(restored.bayerChromaClean)
+            assertFalse(restored.useRawChromaClean(stocks.first()))
         } finally {
             tmpDir.deleteRecursively()
         }

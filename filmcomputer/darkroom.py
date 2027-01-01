@@ -111,6 +111,9 @@ class Settings:
     bw_split_hard: float | None=None
     raw_bradford: bool=False
     lens_shading: float=0.0
+    # Input setting for new RAWs. The older bayer_chroma_clean field belongs
+    # to the negative stock revision and must keep its original hash semantics.
+    raw_chroma_clean: bool=True
 
     @property
     def active_scan(self):
@@ -171,6 +174,10 @@ class Settings:
         return (bool(self.bayer_chroma_clean) and self.stock_variant is None
                 and self.area_grain and not self.use_stock_grain
                 and bayer_chroma_clean.supports_stock(self.stock))
+
+    @property
+    def use_raw_chroma_clean(self):
+        return self.raw_chroma_clean or self.use_bayer_chroma_clean
 
     @property
     def use_optical_lab(self):
@@ -340,6 +347,7 @@ class Settings:
         _check(self.material in (*FAMILIES, 'bw', 'natural') and self.intent in INTENTS,'Unknown film or intent')
         _check(self.slide_stock in SLIDES and self.negative_stock in NEGATIVES and self.instant_stock in INSTANTS and self.bw_stock in bw_stocks.BW_CODES and type(self.filter_81c) is bool,'Invalid stock or filter')
         _check(type(self.raw_bradford) is bool, 'RAW DNG Bradford must be on or off')
+        _check(type(self.raw_chroma_clean) is bool, 'RAW chroma cleanup must be on or off')
         _check(type(self.lens_shading) in (int, float) and 0.0 <= float(self.lens_shading) <= 1.0, 'Lens shading must be between 0 and 1')
         object.__setattr__(self, 'lens_shading', float(self.lens_shading))
         _check(self.lens_filter is None or (not self.filter_81c and self.lens_filter in filters.CODES[1:]),
@@ -453,7 +461,7 @@ class Recipe:
         cfg = self.settings
         if partial_highlight.supports_stock(cfg.stock) and bool(info.get('highlight_recovery')) != cfg.use_highlight_recovery:
             return False
-        if bayer_chroma_clean.supports_stock(cfg.stock) and bool(info.get('bayer_chroma_clean')) != cfg.use_bayer_chroma_clean:
+        if bool(info.get('bayer_chroma_clean')) != cfg.use_raw_chroma_clean:
             return False
         if bool(info.get('raw_bradford', False)) != bool(cfg.raw_bradford):
             return False
@@ -470,6 +478,7 @@ class Recipe:
         if not self.settings.use_asymmetric_dir:settings.pop('asymmetric_dir')
         if not self.settings.use_two_pop_grain:settings.pop('two_pop_grain')
         if not self.settings.use_bayer_chroma_clean:settings.pop('bayer_chroma_clean')
+        if not self.settings.raw_chroma_clean:settings.pop('raw_chroma_clean')
         if not self.settings.chemical_acutance:settings.pop('chemical_acutance')
         if self.settings.lens_glass is None:settings.pop('lens_glass')
         if self.settings.dev_process is None:settings.pop('dev_process')
@@ -524,6 +533,7 @@ class Recipe:
         # Recipes saved before cinestill800t-v6 omit highlight_recovery -> False.
         cfg=Settings.parse({'wide_tiff':False,'auto_exposure':True,'raw_exposure':'linear','raw_profile_version':1,
                             'highlight_recovery':False,'asymmetric_dir':False,'two_pop_grain':False,'bayer_chroma_clean':False,
+                            'raw_chroma_clean':False,
                             'area_grain':saved.get('stock_grain',False) and not saved.get('virtual'),**saved})
         if d['schema'] == scan_mod.SCHEMA_V2:
             _check(scan_mod.supports_scan(cfg.material, cfg.slide_view),
@@ -621,13 +631,17 @@ class Darkroom:
             info=self.photo.info
             automatic=bool(info.get('auto_exposure', self.photo.anchor or settings.auto_exposure))
             hr=bool(info.get('highlight_recovery', False)) if partial_highlight.supports_stock(settings.stock) else settings.highlight_recovery
-            bcc=bool(info.get('bayer_chroma_clean', False)) if bayer_chroma_clean.supports_stock(settings.stock) else settings.bayer_chroma_clean
+            clean=bool(info.get('bayer_chroma_clean', False))
             rb=bool(info.get('raw_bradford', False))
             ls=float(info.get('lens_shading', 0.0))
             settings=replace(settings,raw_exposure=info.get('raw_exposure',settings.raw_exposure),
                              raw_profile_version=info.get('raw_profile_version',settings.raw_profile_version),
-                             auto_exposure=automatic,highlight_recovery=hr,bayer_chroma_clean=bcc,
+                             auto_exposure=automatic,highlight_recovery=hr,
+                             bayer_chroma_clean=clean and settings.use_bayer_chroma_clean,
+                             raw_chroma_clean=clean and (settings.raw_chroma_clean or not settings.use_bayer_chroma_clean),
                              raw_bradford=rb,lens_shading=ls)
+        elif settings.raw_chroma_clean:
+            settings=replace(settings,raw_chroma_clean=False)
         # Meter the selected stock before any intentional lens filter.
         # Keep the identical recommendation across a filter A/B.
         if settings.one_light and self.photo.info.get('latitude')!='raw':
@@ -690,8 +704,7 @@ def export(recipe, photo, path, *, edge=0, output_edge=0, jpeg_quality=96, prese
             or photo.info.get('highlight_variant')!=recipe.settings.highlight_variant
             or (is_raw and partial_highlight.supports_stock(recipe.settings.stock)
                 and bool(photo.info.get('highlight_recovery'))!=recipe.settings.use_highlight_recovery)
-            or (is_raw and bayer_chroma_clean.supports_stock(recipe.settings.stock)
-                and bool(photo.info.get('bayer_chroma_clean'))!=recipe.settings.use_bayer_chroma_clean)
+            or (is_raw and bool(photo.info.get('bayer_chroma_clean'))!=recipe.settings.use_raw_chroma_clean)
             or (is_raw and (bool(photo.info.get('raw_bradford', False))!=bool(recipe.settings.raw_bradford)
                             or abs(float(photo.info.get('lens_shading', 0.0))-float(recipe.settings.lens_shading))>1e-4))):
         photo=load(photo.path,edge=edge,anchor=recipe.anchor,expected=recipe.source,wide_tiff=recipe.settings.wide_tiff,
@@ -700,7 +713,7 @@ def export(recipe, photo, path, *, edge=0, output_edge=0, jpeg_quality=96, prese
                    one_light=recipe.settings.one_light,daylight_gate=recipe.settings.one_light or recipe.scene_wb is not None,
                    highlight_variant=recipe.settings.highlight_variant,
                    highlight_recovery=recipe.settings.use_highlight_recovery,
-                   bayer_chroma_clean_enabled=recipe.settings.use_bayer_chroma_clean,
+                   bayer_chroma_clean_enabled=recipe.settings.use_raw_chroma_clean,
                    raw_bradford=recipe.settings.raw_bradford,
                    lens_shading_strength=recipe.settings.lens_shading)
     implementation=recipe.model

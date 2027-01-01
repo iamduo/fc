@@ -95,7 +95,8 @@ def scenes():
     plan, runs = visual_log.catalog(visual_log.PRIVATE, verify=True)
     src = plan['source']
     pinned = photo.load(visual_log.PRIVATE / 'anchor' / src['name'], edge=plan['edge'],
-                        expected=src['sha256'], anchor=src['anchor_ev'])
+                        expected=src['sha256'], anchor=src['anchor_ev'],
+                        bayer_chroma_clean_enabled=src.get('bayer_chroma_clean', False))
     if not runs or visual_log.pixels(pinned) != plan['overview']:
         raise ValueError('Pinned baseline missing or decode changed')
     yield 'pin', 'Pinned photograph', pinned

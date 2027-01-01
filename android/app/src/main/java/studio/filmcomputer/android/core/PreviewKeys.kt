@@ -46,7 +46,7 @@ data class MeterCacheKey(
                 oneLight = isRaw && edit.oneLight,
                 daylightGate = daylightGate,
                 highlightRecovery = isRaw && edit.useHighlightRecovery(stock),
-                bayerChromaClean = isRaw && edit.useBayerChromaClean(stock),
+                bayerChromaClean = isRaw && edit.useRawChromaClean(stock),
                 asymDir = edit.useAsymmetricDir(stock),
                 virtualFingerprint = validVirtual?.fingerprint,
                 autoExposure = autoExp,

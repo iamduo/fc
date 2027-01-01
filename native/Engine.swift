@@ -82,6 +82,8 @@ struct Edit: Codable, Equatable {
     var raw_exposure: RAWExposure?
     var rawExposure: RAWExposure { raw_exposure ?? .linear }
     var raw_profile_version: Int?
+    // Only new RAW edits opt in. A missing key preserves the old stock-specific behavior.
+    var raw_chroma_clean: Bool?
     var raw_bradford: Bool? = nil
     var rawBradford: Bool { raw_bradford == true }
     var lens_shading: Double? = nil
@@ -107,6 +109,7 @@ struct Edit: Codable, Equatable {
         self.assist = assist ?? (!raw && material != "reversal")
         self.raw_exposure = raw ? .camera : nil
         self.raw_profile_version = raw ? RAWExposure.currentProfileVersion : nil
+        self.raw_chroma_clean = raw ? true : nil
         if raw && material == "reversal" { inactiveAssist = false }
         self.intent = intent
         self.slide_view = material == "reversal" ? "lightbox" : nil
@@ -299,6 +302,9 @@ struct Edit: Codable, Equatable {
             settings.removeValue(forKey: "two_pop_grain")
             settings.removeValue(forKey: "bayer_chroma_clean")
         }
+        // The worker defaults a missing key to the new RAW policy. Even snapshots
+        // predating raw_exposure must send an explicit legacy value in transit.
+        settings["raw_chroma_clean"] = raw_chroma_clean ?? false
         if raw_bradford == true { settings["raw_bradford"] = true } else { settings.removeValue(forKey: "raw_bradford") }
         let ls = lensShading
         if ls > 1e-4 { settings["lens_shading"] = (ls * 1000).rounded() / 1000 } else { settings.removeValue(forKey: "lens_shading") }

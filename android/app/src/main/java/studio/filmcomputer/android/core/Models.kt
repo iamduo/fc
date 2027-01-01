@@ -781,6 +781,7 @@ data class Edit(
     val rawExposure: RAWExposure = RAWExposure.CAMERA,
     val rawProfileVersion: Int = RAWExposure.CURRENT_PROFILE_VERSION,
     val rawBradford: Boolean = false,
+    val rawChromaClean: Boolean = true,
     val lensShading: Double = 0.0,
     val recipeAnchor: Double? = null,
     val paper: String? = null,
@@ -945,7 +946,9 @@ data class Edit(
     fun useHighlightRecovery(stock: Stock): Boolean = fidelityEligible(stock) && highlightRecovery
     fun useAsymmetricDir(stock: Stock): Boolean = fidelityEligible(stock) && asymmetricDir
     fun useTwoPopGrain(stock: Stock): Boolean = fidelityEligible(stock) && twoPopGrain
+    // Preserve the versioned negative flag for legacy stock identity and recipes.
     fun useBayerChromaClean(stock: Stock): Boolean = fidelityEligible(stock) && bayerChromaClean
+    fun useRawChromaClean(stock: Stock?): Boolean = rawChromaClean || (stock != null && useBayerChromaClean(stock))
     fun useFullFidelity(stock: Stock): Boolean =
         useAsymmetricDir(stock) && useTwoPopGrain(stock) && useHighlightRecovery(stock) && useBayerChromaClean(stock)
     fun useAnyFidelity(stock: Stock): Boolean =
@@ -1072,13 +1075,18 @@ data class Frame(
     val cameraCurve: List<Double>? = null,
     val cameraModel: String? = null,
     val dngBaselineEV: Double? = null,
+    val defaultRawChromaClean: Boolean = true,
 ) {
     val extension: String get() = file.substringAfterLast('.', "").lowercase(Locale.US)
     val externalDisplayName: String get() = "$name.$extension"
     val cameraExposureEV: Double get() = CameraExposure(legacyEV = cameraEV ?: 0.0, curve = cameraCurve).anchor
     fun isRaw(catalog: Catalog): Boolean = extension in catalog.raw
-    fun freshEdit(catalog: Catalog, index: Int = 0) = Edit(index = index, crop = initialCrop, assisted = !isRaw(catalog))
-    fun initialEdit(catalog: Catalog, index: Int): Edit = freshEdit(catalog, index)
+    fun freshEdit(catalog: Catalog, index: Int = 0) = Edit(
+        index = index, crop = initialCrop, assisted = !isRaw(catalog), rawChromaClean = isRaw(catalog),
+    )
+    // Frames imported without a separate edit file retain their import-time default.
+    fun initialEdit(catalog: Catalog, index: Int): Edit =
+        freshEdit(catalog, index).copy(rawChromaClean = defaultRawChromaClean && isRaw(catalog))
     val aspect: Double get() = if (height > 0) width.toDouble() / height.toDouble() else 1.5
     val megapixels: Double get() = (width.toDouble() * height.toDouble()) / 1_000_000.0
 }

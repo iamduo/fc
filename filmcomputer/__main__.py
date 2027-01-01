@@ -83,7 +83,7 @@ def main():
     parser.add_argument('--no-bayer-chroma-clean',dest='bayer_chroma_clean',action='store_false',default=True,
                         help='Disable pre-film chroma-only Bayer shadow cleanup on RAW inputs')
     parser.add_argument('--legacy-negative',action='store_true',
-                        help='Use the prior standard negative release (disables highlight recovery, asymmetric DIR, two-pop grain and Bayer chroma cleanup)')
+                        help='Use the prior standard negative release. Add --no-bayer-chroma-clean for the prior RAW input too.')
     parser.add_argument('--lock',action='append',choices=FIELDS,default=[])
     parser.add_argument('--film-ev',type=float,default=0.)
     parser.add_argument('--print-ev',type=float,default=0.,help='Positive means more exposure on the paper, darkening a print')
@@ -145,7 +145,7 @@ def main():
                        one_light=recipe.settings.one_light,daylight_gate=recipe.settings.one_light or recipe.scene_wb is not None,
                        highlight_variant=recipe.settings.highlight_variant,
                        highlight_recovery=recipe.settings.use_highlight_recovery,
-                       bayer_chroma_clean_enabled=recipe.settings.use_bayer_chroma_clean,
+                       bayer_chroma_clean_enabled=recipe.settings.use_raw_chroma_clean,
                        raw_bradford=recipe.settings.raw_bradford,
                        lens_shading_strength=recipe.settings.lens_shading)
             jobs=[(args.output,recipe)]
@@ -163,7 +163,7 @@ def main():
             if args.material!='negative' and args.paper:
                 parser.error('Use --material negative for alternate print papers')
             edge=args.edge or 0
-            from . import bayer_chroma_clean, catalog, partial_highlight
+            from . import catalog, partial_highlight
             is_raw=args.source.suffix.lower()[1:] in RAWS
             if args.auto_exposure and not is_raw:
                 parser.error('--auto-exposure requires a RAW photograph')
@@ -184,7 +184,9 @@ def main():
             tp_opt = False if args.legacy_negative else args.two_pop_grain
             bcc_opt = False if args.legacy_negative else args.bayer_chroma_clean
             use_hr=hr_opt and not hl_var and not args.stock_grain and partial_highlight.supports_stock(target_stock) and is_raw
-            use_bcc=bcc_opt and not hl_var and not args.stock_grain and bayer_chroma_clean.supports_stock(target_stock) and is_raw
+            # The negative revision retains its historical fingerprint. New
+            # RAW decodes also clean the input when using an older revision.
+            use_bcc=args.bayer_chroma_clean and is_raw
             decoded=load(args.source,with_native=edge==0,one_light=args.one_light,
                          daylight_gate=dg,auto_exposure=args.auto_exposure,raw_exposure=args.raw_exposure or 'camera',
                          highlight_variant=hl_var,highlight_recovery=use_hr,bayer_chroma_clean_enabled=use_bcc,
@@ -226,6 +228,7 @@ def main():
                 asymmetric_dir=asym_opt,
                 two_pop_grain=tp_opt,
                 bayer_chroma_clean=bcc_opt,
+                raw_chroma_clean=use_bcc,
                 scan=None if scan_cfg.is_identity else scan_cfg,
                 chemical_acutance=args.chemical_acutance,
                 lens_glass=args.lens_glass,

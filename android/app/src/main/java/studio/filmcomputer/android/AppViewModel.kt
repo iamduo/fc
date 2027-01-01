@@ -291,6 +291,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val anchorChanged = if (updated.autoExposure) {
             old.daylightGate(engine.catalog) != updated.daylightGate(engine.catalog) ||
                 old.rawBradford != updated.rawBradford ||
+                old.useRawChromaClean(engine.catalog.stocks.getOrNull(old.index)) !=
+                    updated.useRawChromaClean(engine.catalog.stocks.getOrNull(updated.index)) ||
                 kotlin.math.abs(old.lensShading - updated.lensShading) > 1e-4
         } else {
             old.rawExposure != updated.rawExposure ||
@@ -863,7 +865,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val stockIdx = cat.stocks.indexOfFirst { it.id == parsed.stockId }
         if (stockIdx < 0) return null
         val crop = parsed.aspect?.let { Framing.cameraShotCrop(frame.width, frame.height, it) } ?: frame.initialCrop
-        return Edit(index = stockIdx, crop = crop, assisted = false)
+        return frame.freshEdit(cat, stockIdx).copy(crop = crop, assisted = false)
     }
 
     fun refreshExternalRecoveryState(autoRestoreIfEmpty: Boolean = false) {
@@ -1451,6 +1453,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
                 val aspectTag = "${shotAspect.w}x${shotAspect.h}"
                 val stem = "FC_${ts}_${aspectTag}_${stock.id}"
+                // A new shot gets the current input default even with a saved camera rig.
+                val captureEdit = shotEdit.copy(rawChromaClean = isRaw)
 
                 if (!shotCombo.keepRaw) {
                     // HEIC-only mode: develop spectral print from the temporary capture, save print only, discard temp RAW.
@@ -1459,7 +1463,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         sourceFile = tempFile,
                         isRaw = isRaw,
                         stem = stem,
-                        shotEdit = shotEdit,
+                        shotEdit = captureEdit,
                         shotAspect = shotAspect,
                         shotEv = shotEv,
                         labTechEnabled = labTechEnabled,
@@ -1513,7 +1517,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     )
 
                     val cropRect = Framing.cameraShotCrop(frame.width, frame.height, shotAspect)
-                    val finalEdit = shotEdit.copy(
+                    val finalEdit = captureEdit.copy(
                         crop = cropRect,
                         assisted = labTechEnabled,
                         frozen = null,

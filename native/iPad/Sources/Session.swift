@@ -291,6 +291,8 @@ struct Edit: Codable, Hashable {
     var autoExposure: Bool? = false
     var rawExposure: RAWExposure? = .camera
     var rawProfileVersion: Int? = RAWExposure.currentProfileVersion
+    // Missing in saved edits, which must retain their original stock-specific cleanup.
+    var rawChromaClean: Bool? = nil
     var rawBradford: Bool? = nil
     var lensShading: Double? = nil
     var replayAnchor: Double?
@@ -330,7 +332,11 @@ struct Edit: Codable, Hashable {
     var scans: [String: ScanFinish] = [:]
 
     static func fresh(for frame: Frame) -> Edit {
-        Edit(otherFamilyAssist: frame.raw ? false : nil, assisted: !frame.raw)
+        fresh(raw: frame.raw)
+    }
+
+    static func fresh(raw: Bool) -> Edit {
+        Edit(rawChromaClean: raw ? true : nil, otherFamilyAssist: raw ? false : nil, assisted: !raw)
     }
 
     var daylightGate: Bool { oneLight == true || parentStock.usesLabTiming }
@@ -345,6 +351,9 @@ struct Edit: Codable, Hashable {
     var useAsymmetricDir: Bool { fidelityEligible && asymmetricDir == true }
     var useTwoPopGrain: Bool { fidelityEligible && twoPopGrain == true }
     var useBayerChromaClean: Bool { fidelityEligible && bayerChromaClean == true }
+    // Older iPad edits can contain bayerChromaClean = true even for slides.
+    // Its old eligibility check must still apply when the input key is absent.
+    var useRawChromaClean: Bool { rawChromaClean == true || useBayerChromaClean }
     var useRawBradford: Bool { rawBradford == true }
     var lensShadingStrength: Double { max(0.0, min(1.0, lensShading ?? 0.0)) }
     var useChemicalAcutance: Bool { !parentStock.isDigital && chemicalAcutance == true }
@@ -567,7 +576,7 @@ struct Edit: Codable, Hashable {
         if next != index {
             let oldGate = daylightGate
             let oldHR = useHighlightRecovery
-            let oldBCC = useBayerChromaClean
+            let oldBCC = useRawChromaClean
             let slide = Catalog.shared.stocks[next].slide
             if parentStock.slide != slide {
                 let previous = assisted
@@ -577,7 +586,7 @@ struct Edit: Codable, Hashable {
             }
             paper = nil
             index = next
-            if autoExposure == true && (oldGate != daylightGate || oldHR != useHighlightRecovery || oldBCC != useBayerChromaClean) {
+            if autoExposure == true && (oldGate != daylightGate || oldHR != useHighlightRecovery || oldBCC != useRawChromaClean) {
                 replayAnchor = nil
             }
         }
@@ -595,7 +604,7 @@ extension Edit {
     enum CodingKeys: String, CodingKey {
         case crop, geometry, intent, subject, finish, filter, lens_filter
         case areaGrain, wideTIFF, finishScale, oneLight, autoExposure
-        case rawExposure, rawProfileVersion, rawBradford, lensShading, replayAnchor, paper, slideView
+        case rawExposure, rawProfileVersion, rawChromaClean, rawBradford, lensShading, replayAnchor, paper, slideView
         case otherFamilyAssist, stockGrain, stockVariant, highlightRecovery
         case asymmetricDir, twoPopGrain, bayerChromaClean, virtual, frozen
         case chemicalAcutance, lensGlass, devProcess, sceneLight
@@ -620,6 +629,7 @@ extension Edit {
         autoExposure = try c.decodeIfPresent(Bool.self, forKey: .autoExposure)
         rawExposure = try c.decodeIfPresent(RAWExposure.self, forKey: .rawExposure)
         rawProfileVersion = try c.decodeIfPresent(Int.self, forKey: .rawProfileVersion)
+        rawChromaClean = try c.decodeIfPresent(Bool.self, forKey: .rawChromaClean)
         rawBradford = try c.decodeIfPresent(Bool.self, forKey: .rawBradford)
         lensShading = try c.decodeIfPresent(Double.self, forKey: .lensShading)
         replayAnchor = try c.decodeIfPresent(Double.self, forKey: .replayAnchor)
@@ -670,6 +680,7 @@ extension Edit {
         try c.encodeIfPresent(autoExposure, forKey: .autoExposure)
         try c.encodeIfPresent(rawExposure, forKey: .rawExposure)
         try c.encodeIfPresent(rawProfileVersion, forKey: .rawProfileVersion)
+        try c.encodeIfPresent(rawChromaClean, forKey: .rawChromaClean)
         try c.encodeIfPresent(rawBradford == true ? true : nil, forKey: .rawBradford)
         try c.encodeIfPresent(lensShadingStrength > 1e-4 ? (lensShadingStrength * 1000).rounded() / 1000 : nil, forKey: .lensShading)
         try c.encodeIfPresent(replayAnchor, forKey: .replayAnchor)
@@ -930,6 +941,7 @@ extension Edit {
         }
         let anchorChanged = copy.autoExposure == true
             ? (edit.daylightGate != copy.daylightGate || edit.useHighlightRecovery != copy.useHighlightRecovery
+               || edit.useRawChromaClean != copy.useRawChromaClean
                || edit.useRawBradford != copy.useRawBradford
                || abs(edit.lensShadingStrength - copy.lensShadingStrength) > 1e-4)
             : edit.rawExposure != copy.rawExposure || edit.cameraExposure(frame) != copy.cameraExposure(frame)

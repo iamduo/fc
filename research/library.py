@@ -44,14 +44,16 @@ def cached(entry,edge=960):
     name=CACHE/(entry['sha256']+f'-{edge}')
     archive=name.with_suffix('.npy')
     details=name.with_suffix('.json')
-    if not (archive.exists() and details.exists()):
-        # The historical study cache and its reference results use metered RAWs.
-        photo=load(entry['path'],edge=edge,expected=entry['sha256'],auto_exposure=True)
-        np.save(archive,photo.rgb)
-        details.write_text(json.dumps({'info':photo.info,'anchor':photo.anchor}))
-        return photo
-    stored=json.loads(details.read_text())
-    return Photo(Path(entry['path']),entry['sha256'],np.load(archive,mmap_mode='r'),stored['info'],stored['anchor'])
+    if archive.exists() and details.exists():
+        stored=json.loads(details.read_text())
+        if not stored['info'].get('bayer_chroma_clean'):
+            return Photo(Path(entry['path']),entry['sha256'],np.load(archive,mmap_mode='r'),stored['info'],stored['anchor'])
+    # Historical study inputs and legacy sample recipes use metered, unfiltered RAWs.
+    photo=load(entry['path'],edge=edge,expected=entry['sha256'],auto_exposure=True,
+               bayer_chroma_clean_enabled=False)
+    np.save(archive,photo.rgb)
+    details.write_text(json.dumps({'info':photo.info,'anchor':photo.anchor}))
+    return photo
 
 def prepare(entry):
     p=cached(entry)

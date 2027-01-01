@@ -39,7 +39,7 @@ def live(path, camera, folder, previous, commit, metered):
     if any(base.with_suffix(e).exists() for e in (".tif", ".jpg", ".json")):
         raise FileExistsError("Preserve the prior release controls")
     source = photo.load(path, expected=expected["source_sha256"], edge=0,
-                        daylight_gate=False, auto_exposure=metered)
+                        daylight_gate=False, auto_exposure=metered, bayer_chroma_clean_enabled=False)
     anchor = expected["anchor_ev"] if metered else camera_exposure.baseline(path)
     if source.anchor != anchor:
         raise ValueError("Input gain differs from the expected control")
@@ -74,7 +74,8 @@ def curve_input(raw, folder, commit):
     dest = folder/"input.json"
     if dest.exists():
         raise FileExistsError("Preserve the prior input check")
-    frame = photo.load(raw, edge=0, daylight_gate=False, auto_exposure=False, raw_profile_version=2)
+    frame = photo.load(raw, edge=0, daylight_gate=False, auto_exposure=False, raw_profile_version=2,
+                       bayer_chroma_clean_enabled=False)
     if (not frame.info.get("camera_curve") or frame.anchor != 0. or frame.rgb.dtype != np.float32
             or frame.info["raw_profile_version"] != 2):
         raise ValueError("Expected the version 2 X2D curve")
@@ -104,7 +105,8 @@ def check_adapter(raw, folder, previous):
     for mode in ("assets", "plain", "camera"):
         stem = series_gallery.locate(folder, previous, mode, camera, "fc")
         source, anchor, width, height = series_gallery.verify(stem, camera, mode, "fc", expected)
-        input_frame = photo.load(raw, edge=0, expected=source, anchor=anchor, daylight_gate=False)
+        input_frame = photo.load(raw, edge=0, expected=source, anchor=anchor, daylight_gate=False,
+                                 bayer_chroma_clean_enabled=False)
         finish = Finish(grain=float(mode != "plain"))
         pixels = r10b._render(input_frame.rgb, adapted, table, finish, "lightbox", 0., (0, 0), (height, width))
         master = tifffile.memmap(stem.with_suffix(".tif"), mode="r")
@@ -158,7 +160,8 @@ def historical(path, folder, previous, mode, key):
     direct = key in ("r5", "r8", "r10a")
     dest = folder/mode if fixed or key == "r5" else previous/"extra"
     base = proof.destination(dest, cam, key+("off" if mode == "plain" else ""))
-    source = photo.load(path, anchor=anchor, edge=1024 if direct else 0, daylight_gate=False)
+    source = photo.load(path, anchor=anchor, edge=1024 if direct else 0, daylight_gate=False,
+                        bayer_chroma_clean_enabled=False)
     if fixed and source.digest != control["source_sha256"]:
         raise ValueError("Different release control RAW")
     if key == "fc":

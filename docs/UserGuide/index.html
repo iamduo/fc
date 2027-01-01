@@ -853,18 +853,18 @@ dialog img { display: block; width: 100%; height: auto; max-height: 82vh; object
         <div id="stage-2a" class="card">
           <div class="card-head">
             <div>
-              <div class="kicker mono">STAGE 2A · PRE-FILM RAW FIDELITY (25 NEGATIVES)</div>
+              <div class="kicker mono">STAGE 2A · BAYER RAW · ALL PROFILES</div>
               <h3>Chroma-Only Bayer Shadow Cleanup</h3>
             </div>
             <span class="badge-gold mono">bayer-chroma-clean-v1</span>
           </div>
           <p style="margin:0;color:var(--ink2);font-size:12.5px;">
-            High-ISO digital color speckle turns into unnatural magenta/green blotches under film toe curves and DIR. Film Computer transforms 2×2 Bayer sites into <code class="mono">(L, R−G, B−G)</code> and shrinks <strong>strictly chroma Haar wavelets</strong> — leaving luminance 100% untouched and raw sites ≥ 97% bit-identical.
+            New Bayer RAW edits reduce colored speckles before demosaicing on <strong>every profile</strong>, even at Grain 0. The filter targets color differences and protects highlights. Saved edits and recipes keep their original behavior.
           </p>
           <div class="well">
             <canvas id="cv-stage2a" height="190"></canvas>
             <div class="well-caption mono">
-              <span>Left: Raw Sensor · Center: Chroma-Only Haar · Right: Naïve Luma Blur</span>
+              <span>Raw sensor · Color noise reduction · Luminance blur</span>
               <span id="s2a-stat" style="color:var(--well-signal)">ISO 3200 · −79.2% chroma</span>
             </div>
           </div>
@@ -1697,7 +1697,7 @@ function drawStage2a() {
         g = base + lumaN - (crN + cbN) * 0.3;
         b = base + lumaN + cbN;
       } else if (x < third * 2) {
-        // Film Computer Chroma-Only Haar: luma & fine brick edges 100% intact, chroma shrunk -79%
+        // Illustration of color noise reduction with luminance detail retained.
         const cScale = 0.21;
         r = base + lumaN + crN * cScale;
         g = base + lumaN - (crN + cbN) * 0.3 * cScale;

@@ -931,25 +931,25 @@ import XCTest
 
     func testRealStockRender() async throws {
         let frame = try await fixture()
-        XCTAssertEqual(frame.stocks.count, 45)
+        XCTAssertEqual(frame.stocks.count, 46)
         var results: Set<Data> = []
         for i in frame.stocks.indices {
             let edit = Edit(index: i)
             let decision = try await Darkroom.shared.resolve(frame, edit)
-            XCTAssertEqual(decision.delta.count, 4)
+            XCTAssertEqual(decision.delta.count, frame.stocks[i].id == "natural" ? 0 : 4, frame.stocks[i].id)
             let image = try await Darkroom.shared.develop(frame, edit)
             XCTAssertEqual(image.bitsPerComponent, 16)
             XCTAssertLessThanOrEqual(max(image.width, image.height), 1440)
             results.insert(try XCTUnwrap(image.dataProvider?.data) as Data)
         }
-        XCTAssertEqual(results.count, 45)
+        XCTAssertEqual(results.count, frame.stocks.count)
     }
 
     func testUnderReviewStocks() async throws {
         let frame = try await fixture()
         let review = frame.stocks.filter(\.isUnderReview)
         XCTAssertEqual(review.count, 26)
-        XCTAssertEqual(frame.stocks.filter { !$0.isUnderReview && !$0.isBW }.count, 13)
+        XCTAssertEqual(frame.stocks.filter { !$0.isUnderReview && !$0.isBW }.count, 14)
         XCTAssertEqual(frame.stocks.filter(\.isBW).count, 6)
         let subgroups = Stock.underReviewSubgroups(in: frame.stocks)
         XCTAssertEqual(subgroups.map(\.0), [.colorNegative, .cinema, .reversal])
@@ -987,6 +987,52 @@ import XCTest
             let imgGpu = try await gpu.develop(frame, replayed)
             XCTAssertLessThan(meanAbsDiff(imgCpu, imgGpu), 3.0, id)
         }
+    }
+
+    func testRAWChromaCleanupAcrossProfilesAndRecipes() throws {
+        let frame = try x2dFrame()
+        let session = Session(frame, savedData: nil)
+        XCTAssertTrue(session.baseline.edit.useRawChromaClean)
+        let encoder = JSONEncoder()
+        for index in frame.stocks.indices {
+            var fresh = Edit.fresh(for: frame)
+            fresh.selectStock(index)
+            fresh.finish.grain = 0
+            let stock = frame.stocks[index]
+            let versions = fresh.versions
+            var edits = [fresh]
+            for version in versions.releases + versions.experiments {
+                var variant = fresh
+                variant.selectVersion(version)
+                edits.append(variant)
+            }
+            for edit in edits {
+                XCTAssertTrue(MeterKey(frame, edit).bayerChromaClean, stock.id)
+                let recipe = Recipe(frame, edit: edit, decision: Decision())
+                XCTAssertEqual(recipe.settings.raw_chroma_clean, true, stock.id)
+                let decoded = try JSONDecoder().decode(Recipe.self, from: encoder.encode(recipe))
+                XCTAssertTrue(try decoded.replay(on: frame).useRawChromaClean, stock.id)
+
+                // Many older iPad slides carry an inactive bayerChromaClean = true.
+                var prior = edit
+                prior.rawChromaClean = nil
+                let saved = try JSONDecoder().decode(Edit.self, from: encoder.encode(prior))
+                XCTAssertEqual(saved.useRawChromaClean, saved.useBayerChromaClean, stock.id)
+                let old = Recipe(frame, edit: saved, decision: Decision())
+                XCTAssertNil(old.settings.raw_chroma_clean)
+                XCTAssertEqual(old.stock_revision, recipe.stock_revision)
+                XCTAssertEqual(old.renderer_sha256, recipe.renderer_sha256)
+                XCTAssertEqual(try old.replay(on: frame).useRawChromaClean, saved.useBayerChromaClean, stock.id)
+                if !saved.useBayerChromaClean {
+                    XCTAssertNotEqual(MeterKey(frame, saved), MeterKey(frame, edit))
+                    XCTAssertNotEqual(PrintKey(frame, saved, .proof), PrintKey(frame, edit, .proof))
+                }
+            }
+        }
+        let sdr = Frame(id: "sdr", name: "SDR", file: "source.jpg", width: 120, height: 90, anchor: 0, example: false)
+        let photo = Edit.fresh(for: sdr)
+        XCTAssertFalse(MeterKey(sdr, photo).bayerChromaClean)
+        XCTAssertNil(Recipe(sdr, edit: photo, decision: Decision()).settings.raw_chroma_clean)
     }
 
     func testRAWExposureDefaultsAndReplay() throws {
@@ -1250,6 +1296,7 @@ import XCTest
             fresh.asymmetricDir = automatic.asymmetricDir
             fresh.twoPopGrain = automatic.twoPopGrain
             fresh.bayerChromaClean = automatic.bayerChromaClean
+            fresh.rawChromaClean = automatic.rawChromaClean
             let (anchor, _) = try await room.workingMeta(frame, fresh)
             XCTAssertEqual(anchor, try XCTUnwrap(automatic.inputAnchor(frame)), accuracy: 1e-7)
             let metered = try await room.develop(frame, fresh)

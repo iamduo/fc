@@ -74,7 +74,8 @@ def render(path, base, *, edge=0, settings=None, timing=.4, revision=6,
     if settings is None:
         settings = negative.Settings()
     model = identity(revision)
-    source = photo.load(path, edge=edge, daylight_gate=True)
+    # Preserve the unfiltered control for this independent sensor experiment.
+    source = photo.load(path, edge=edge, daylight_gate=True, bayer_chroma_clean_enabled=False)
     if sensor_noise:
         from .sensor import preprocess
         source, preprocessing = preprocess(source)

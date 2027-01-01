@@ -157,7 +157,8 @@ INPUT_METHOD = [
 
 def reduced_source(path, meta):
     from . import sensor
-    frame = photo.load(path, edge=0, daylight_gate=True, expected=meta["source_sha256"])
+    frame = photo.load(path, edge=0, daylight_gate=True, expected=meta["source_sha256"],
+                       bayer_chroma_clean_enabled=False)
     processed, params = sensor.preprocess(frame)
     if (params != meta["preprocessing"] or frame.anchor != meta["anchor_ev"]
             or list(processed.rgb.shape) != meta["shape"]):
@@ -174,7 +175,8 @@ def reduced_window(frame, box, meta):
 
 def original_source(path, meta):
     """Only reopen the matching native input for a reflection-off comparison."""
-    frame = photo.load(path, edge=0, daylight_gate=True, expected=meta["source_sha256"])
+    frame = photo.load(path, edge=0, daylight_gate=True, expected=meta["source_sha256"],
+                       bayer_chroma_clean_enabled=False)
     if (list(frame.rgb.shape) != meta["shape"] or frame.anchor != meta["anchor_ev"]
             or frame.info.get("scene_wb") != meta["scene_wb"]
             or frame.info["profile"] != meta["input"]["gate"]):
