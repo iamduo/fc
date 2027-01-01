@@ -18,6 +18,7 @@ struct PrintParameters {
     unsigned int fullHeight;
     int burnActive;
     float burn[10];
+    float natParams[9];
 };
 
 struct OpticalPass {

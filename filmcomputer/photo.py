@@ -17,7 +17,7 @@ import numpy as np
 import OpenImageIO as oiio
 from PIL import Image, ImageCms, ImageOps, UnidentifiedImageError
 import rawpy
-from . import bayer_chroma_clean, camera_exposure, camera_profile, partial_highlight
+from . import bayer_chroma_clean, camera_exposure, camera_profile, lens_shading, partial_highlight, raw_color
 
 Image.MAX_IMAGE_PIXELS = 200_000_000
 
@@ -165,7 +165,8 @@ class Photo:
 def load(path, *, edge=1440, anchor=None, expected=None, with_native=False, wide_tiff=True,
          one_light=False, daylight_gate=None, auto_exposure=False, raw_exposure='camera',
          raw_profile_version=camera_exposure.CURRENT_VERSION, highlight_variant=None,
-         highlight_recovery=False, bayer_chroma_clean_enabled=False):
+         highlight_recovery=False, bayer_chroma_clean_enabled=False,
+         raw_bradford=False, lens_shading_strength=0.0, lens_shading_model=None):
     """Apply one input transform. Auto and Linear RAW bypass the camera profile."""
     if raw_exposure not in ('camera', 'linear'):raise ValueError('Unknown RAW exposure mode')
     camera_exposure.validate_version(raw_profile_version)
@@ -182,19 +183,46 @@ def load(path, *, edge=1440, anchor=None, expected=None, with_native=False, wide
             if not variants.is_highlight_recovery(highlight_variant):
                 raise ValueError('Unsupported highlight recovery version')
             hl_pack=variants.resolve(highlight_variant)[0]
+        dng_info = raw_color.inspect_dng_color(path) if ((raw_bradford and not use_daylight) or lens_shading_strength > 0.0) else None
+        use_bradford = bool(raw_bradford and not use_daylight and dng_info is not None and dng_info.bradford_recommended())
         with rawpy.imread(str(path)) as raw:
             ratio=_scene_wb_ratio(raw)
             hl_raw=highlight15d.capture_raw(raw) if hl_pack is not None else None
             if bayer_chroma_clean_enabled and hl_pack is None:
                 bayer_chroma_clean.apply_raw_inplace(raw,use_daylight=use_daylight)
-            a=raw.postprocess(use_camera_wb=not use_daylight,use_auto_wb=False,no_auto_bright=True,adjust_maximum_thr=0,
-                 gamma=(1,1),output_bps=16,output_color=rawpy.ColorSpace.Rec2020,
-                 highlight_mode=rawpy.HighlightMode.Blend,bright=1.)
-            sample=a[::4,::4]
-            info=dict(profile='daylight WB to linear Rec.2020' if use_daylight else 'camera WB to linear Rec.2020',latitude='raw',
+            user_black = raw_color.subifd_zero_black_fix(path, raw)
+            post_kw = dict(
+                use_camera_wb=not use_daylight, use_auto_wb=False, no_auto_bright=True,
+                adjust_maximum_thr=0, gamma=(1,1), output_bps=16,
+                highlight_mode=rawpy.HighlightMode.Blend, bright=1.,
+            )
+            if user_black is not None:
+                post_kw['user_black'] = user_black
+            if use_bradford:
+                cam_u16 = raw.postprocess(output_color=rawpy.ColorSpace.raw, **post_kw)
+                cam_f = np.multiply(cam_u16, np.float32(1/65535), dtype=np.float32)
+                M_br = dng_info.cam_wb_to_rec2020.astype(np.float32)
+                a = np.empty_like(cam_f)
+                for y0 in range(0, cam_f.shape[0], 128):
+                    sl = slice(y0, y0 + 128)
+                    np.maximum(cam_f[sl] @ M_br.T, 0.0, out=a[sl])
+                del cam_u16, cam_f
+                sample_peak = float(np.mean(a[::4,::4].max(axis=-1) >= 0.9999))
+            else:
+                a=raw.postprocess(output_color=rawpy.ColorSpace.Rec2020, **post_kw)
+                sample_peak = float(np.mean(a[::4,::4].max(axis=-1)==65535))
+            info=dict(profile='daylight WB to linear Rec.2020' if use_daylight else ('DNG Bradford to linear Rec.2020' if use_bradford else 'camera WB to linear Rec.2020'),latitude='raw',
                  camera_wb=list(map(float,raw.camera_whitebalance)),white_level=int(raw.white_level),
-                 source_peak_fraction=float(np.mean(sample.max(axis=-1)==65535)),
+                 source_peak_fraction=sample_peak,
                  decoder=f'rawpy {rawpy.__version__} / LibRaw '+'.'.join(map(str,rawpy.libraw_version)))
+            if user_black is not None:
+                info['subifd_black_level_fix'] = int(user_black)
+            if dng_info is not None:
+                info['scene_cct'] = round(dng_info.cct, 1)
+                info['scene_duv'] = round(dng_info.duv, 5)
+            if raw_bradford:
+                info['raw_bradford'] = True
+                info['raw_bradford_active'] = bool(use_bradford)
             if one_light:info['one_light']=True
             if use_daylight:
                 info['daylight_gate']=True
@@ -205,17 +233,31 @@ def load(path, *, edge=1440, anchor=None, expected=None, with_native=False, wide
             # highlight recovery on or off keeps scene exposure steady.
             if auto_exposure and anchor is None:
                 step=max(1,round(max(a.shape[:2])/512))
-                anchor=meter_ev(a[::step,::step].astype('f')/65535)
+                arr_m = a[::step,::step] if a.dtype==np.float32 else a[::step,::step].astype('f')/65535
+                anchor=meter_ev(arr_m)
             if hl_pack is not None:
-                a=np.multiply(a,np.float32(1/65535),dtype=np.float32)
+                if a.dtype==np.uint16:
+                    a=np.multiply(a,np.float32(1/65535),dtype=np.float32)
                 active=highlight15d.model(hl_pack).apply_to_raw(path,hl_raw,a,use_daylight=use_daylight,gain=1.0)
                 info['highlight_variant']=highlight_variant
                 info['highlight_active']=bool(active)
             elif highlight_recovery:
-                a=np.multiply(a,np.float32(1/65535),dtype=np.float32)
+                if a.dtype==np.uint16:
+                    a=np.multiply(a,np.float32(1/65535),dtype=np.float32)
                 partial_highlight.apply_raw_inplace(raw,a,use_daylight=use_daylight)
                 info['highlight_recovery']=True
-        del sample, hl_raw
+        del hl_raw
+        if lens_shading_strength > 0.0:
+            info['lens_shading'] = float(lens_shading_strength)
+            vig_model = lens_shading_model if lens_shading_model is not None else lens_shading.parse_dng_fix_vignette_radial(path)
+            if vig_model is not None:
+                if a.dtype == np.uint16:
+                    a = np.multiply(a, np.float32(1/65535), dtype=np.float32)
+                fnum = dng_info.fnumber if dng_info is not None else None
+                a = vig_model.apply(a, strength=float(lens_shading_strength), fnumber=fnum)
+                info['lens_shading_active'] = True
+            else:
+                info['lens_shading_active'] = False
         if auto_exposure:
             pass
         elif raw_exposure=='camera':

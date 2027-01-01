@@ -61,7 +61,7 @@ internal fun Stock.axesFor(stage: EditingStage, calibrating: Boolean = false): L
 }
 
 internal fun Stock.controlTitle(axis: Control, edit: Edit): String = when (axis) {
-    Control.EXPOSURE -> if (id == "neutral") "Exposure" else "Film Exposure"
+    Control.EXPOSURE -> if (isDigital) "Exposure" else "Film Exposure"
     Control.PAPER -> if (isBW) {
         "Enlarger Exposure"
     } else when (PrintPaper.fromCode(edit.scanOutputId(this))) {
@@ -74,7 +74,7 @@ internal fun Stock.controlTitle(axis: Control, edit: Edit): String = when (axis)
 }
 
 internal fun Stock.controlHelp(axis: Control, edit: Edit): String? = when (axis) {
-    Control.EXPOSURE -> if (id == "neutral") null else "Change how much light reaches the film before development."
+    Control.EXPOSURE -> if (isDigital) null else "Change how much light reaches the film before development."
     Control.PAPER -> if (isBW) {
         "Enlarger exposure onto Multigrade fiber paper. Higher values darken the print."
     } else when (PrintPaper.fromCode(edit.scanOutputId(this))) {

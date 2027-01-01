@@ -182,7 +182,7 @@ struct Studio: View {
             } else if session.stock.slide {
                 parts.append(session.edit.slideViewName.uppercased())
             }
-            if session.stock.id != "neutral" {
+            if !session.stock.isDigital {
                 parts.append(String(format: "%.0fMM", session.edit.finish.gate_mm))
             }
             if let roll = library.editorRoll, let idx = roll.frames.firstIndex(of: session.id) {

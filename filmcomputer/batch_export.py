@@ -247,6 +247,8 @@ def atomic_export_single(
                 highlight_variant=settings.highlight_variant,
                 highlight_recovery=use_hr,
                 bayer_chroma_clean_enabled=use_bcc,
+                raw_bradford=settings.raw_bradford,
+                lens_shading_strength=settings.lens_shading,
             )
             rec = replace(parsed, settings=settings, model=settings.renderer_for(parsed.scene_wb))
         else:
@@ -258,6 +260,8 @@ def atomic_export_single(
                 highlight_variant=settings.highlight_variant,
                 highlight_recovery=use_hr,
                 bayer_chroma_clean_enabled=use_bcc,
+                raw_bradford=settings.raw_bradford,
+                lens_shading_strength=settings.lens_shading,
             )
             rec = darkroom.Darkroom(ph).resolve(settings)
 

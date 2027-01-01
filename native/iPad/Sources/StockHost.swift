@@ -44,7 +44,7 @@ extension Edit {
     }
     func model(_ stock: Stock, sceneWB: [Double]? = nil) -> String {
         var digest = baseModel(stock)
-        let extraFilter: LensFilter? = stock.id == "neutral" ? nil : (stock.slide ? lens_filter : lens)
+        let extraFilter: LensFilter? = stock.isDigital ? nil : (stock.slide ? lens_filter : lens)
         if let extraFilter {
             digest = SHA256.hash(data: Data((digest + Catalog.shared.lensModel + extraFilter.rawValue).utf8))
                 .map { String(format: "%02x", $0) }.joined()
@@ -65,7 +65,7 @@ extension Edit {
             digest = SHA256.hash(data: Data((digest + Catalog.shared.slideViewModel + "lightbox").utf8))
                 .map { String(format: "%02x", $0) }.joined()
         }
-        if stock.id != "neutral" {
+        if !stock.isDigital {
             let optTag = Catalog.shared.opticalLabModel ?? ""
             if chemicalAcutance == true { digest = padSha256(digest + optTag + "chemical-acutance-v1") }
             if let g = lensGlass { digest = padSha256(digest + optTag + "lens-glass-\(g.rawValue)-v1") }
@@ -91,6 +91,9 @@ extension Edit {
                     digest = padSha256(digest + bwTag + "bw-tone-\(bt.rawValue)-v1")
                 }
             }
+        } else if stock.id == "natural", let cs = outputSpace {
+            let dispTag = Catalog.shared.displayOutputModel ?? ""
+            digest = padSha256(digest + dispTag + "output-space-\(cs.rawValue)-v1")
         }
         return digest
     }

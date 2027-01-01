@@ -275,6 +275,7 @@ JNI_FN(jstring, nativeReadCameraMetadata)(JNIEnv *env, jobject, jstring path, jd
 
 JNI_FN(jlong, nativeDecodeRaw)(JNIEnv *env, jobject, jstring path, jint previewEdge,
                                jint daylightGate, jint highlightRecovery, jint bayerChromaClean,
+                               jint rawBradford, jfloat lensShading,
                                jdouble anchor, jdoubleArray curveArr,
                                jdoubleArray outMeta, jdoubleArray outSceneWB) {
     // outMeta: [errorCode, width, height, nativeWidth, nativeHeight, anchor]
@@ -292,8 +293,9 @@ JNI_FN(jlong, nativeDecodeRaw)(JNIEnv *env, jobject, jstring path, jint previewE
             env->GetDoubleArrayRegion(curveArr, 0, len, curve.data());
         }
     }
-    int code = pad_raw_timed_fidelity(
+    int code = pad_raw_timed_color(
         p.c_str(), previewEdge, daylightGate, highlightRecovery, bayerChromaClean,
+        rawBradford, lensShading,
         &rgb, &w, &h, &nw, &nh, &anchor, wb,
         curve.empty() ? nullptr : curve.data(), int(curve.size()), nullptr);
     if (outMeta && env->GetArrayLength(outMeta) >= 6) {
@@ -309,6 +311,7 @@ JNI_FN(jlong, nativeDecodeRaw)(JNIEnv *env, jobject, jstring path, jint previewE
 
 JNI_FN(jlong, nativeDecodeRawRegion)(JNIEnv *env, jobject, jstring path, jint daylightGate,
                                      jint highlightRecovery, jint bayerChromaClean,
+                                     jint rawBradford, jfloat lensShading,
                                      jint cropX, jint cropY, jint cropW, jint cropH,
                                      jlong cancelToken, jdouble anchor, jdoubleArray curveArr,
                                      jdoubleArray outMeta, jdoubleArray outSceneWB) {
@@ -326,8 +329,9 @@ JNI_FN(jlong, nativeDecodeRawRegion)(JNIEnv *env, jobject, jstring path, jint da
             env->GetDoubleArrayRegion(curveArr, 0, len, curve.data());
         }
     }
-    int code = pad_raw_region_fidelity(
+    int code = pad_raw_region_color(
         p.c_str(), daylightGate, highlightRecovery, bayerChromaClean,
+        rawBradford, lensShading,
         cropX, cropY, cropW, cropH,
         uint64_t(cancelToken), &rgb, &w, &h, &nw, &nh, &anchor, wb,
         curve.empty() ? nullptr : curve.data(), int(curve.size()));

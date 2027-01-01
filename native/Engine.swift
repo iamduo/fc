@@ -82,6 +82,11 @@ struct Edit: Codable, Equatable {
     var raw_exposure: RAWExposure?
     var rawExposure: RAWExposure { raw_exposure ?? .linear }
     var raw_profile_version: Int?
+    var raw_bradford: Bool? = nil
+    var rawBradford: Bool { raw_bradford == true }
+    var lens_shading: Double? = nil
+    var lensShading: Double { max(0.0, min(1.0, lens_shading ?? 0.0)) }
+    var isDigital: Bool { material == "neutral" || material == "natural" }
     var one_light: Bool?
     var paper: String?
     var crop: [Double]?
@@ -184,6 +189,7 @@ struct Edit: Codable, Equatable {
             let toneTitle = (bw_tone ?? .neutralFB).title
             return String(format: "%@ · G%.1f", toneTitle, effectiveBWGrade)
         case "original": return "Direct positive"
+        case "natural": return "Natural 2D color"
         default: return "sRGB baseline"
         }
     }
@@ -216,6 +222,7 @@ struct Edit: Codable, Equatable {
         case "bw":
             return bwStocks.first { $0.0 == bwStock }?.1 ?? "Acros 100 II"
         case "original": return "Original 01"
+        case "natural": return "Natural"
         default: return "Neutral"
         }
     }
@@ -292,7 +299,10 @@ struct Edit: Codable, Equatable {
             settings.removeValue(forKey: "two_pop_grain")
             settings.removeValue(forKey: "bayer_chroma_clean")
         }
-        if material != "neutral" {
+        if raw_bradford == true { settings["raw_bradford"] = true } else { settings.removeValue(forKey: "raw_bradford") }
+        let ls = lensShading
+        if ls > 1e-4 { settings["lens_shading"] = (ls * 1000).rounded() / 1000 } else { settings.removeValue(forKey: "lens_shading") }
+        if !isDigital {
             if chemical_acutance == true { settings["chemical_acutance"] = true } else { settings.removeValue(forKey: "chemical_acutance") }
             if let g = lens_glass { settings["lens_glass"] = g.rawValue } else { settings.removeValue(forKey: "lens_glass") }
             if let d = dev_process { settings["dev_process"] = d.rawValue } else { settings.removeValue(forKey: "dev_process") }
@@ -328,7 +338,11 @@ struct Edit: Codable, Equatable {
             settings.removeValue(forKey: "lens_glass")
             settings.removeValue(forKey: "dev_process")
             settings.removeValue(forKey: "scene_light")
-            settings.removeValue(forKey: "output_space")
+            if material == "natural", let cs = output_space {
+                settings["output_space"] = cs.rawValue
+            } else {
+                settings.removeValue(forKey: "output_space")
+            }
             settings.removeValue(forKey: "enlarger_burn")
             settings.removeValue(forKey: "bw_stock")
             settings.removeValue(forKey: "bw_filter")
@@ -402,7 +416,7 @@ let labDirectory: URL = {
     }
     return root.deletingLastPathComponent().appendingPathComponent("pocketlab/.pocketlab-local")
 }()
-let films = [("neutral","Neutral"),("negative","Color negative"),("reversal","Reversal"),("instant","Instant"),("original","Original")]
+let films = [("neutral","Neutral"),("natural","Natural"),("negative","Color negative"),("reversal","Reversal"),("instant","Instant"),("original","Original")]
 let negativeStocks = [
     ("portra400","Portra 400"),("cinestill800t","CineStill 800T"),
     ("pro400h","Pro 400H"),("ektar100","Ektar 100"),
@@ -948,7 +962,7 @@ struct Inspection {
 
     private static let knownStockIDs: Set<String> = {
         var ids = Set(selectableStocks.map(\.0))
-        ids.formUnion(["portra400", "fp100c", "negative", "reversal", "instant", "original", "neutral"])
+        ids.formUnion(["portra400", "fp100c", "negative", "reversal", "instant", "original", "neutral", "natural"])
         return ids
     }()
 
@@ -1984,6 +1998,18 @@ struct Inspection {
         edit.auto_exposure = false
         edit.manual["film_ev"] = 0
         changed()
+    }
+    func setRAWBradford(_ enabled: Bool) {
+        guard isRaw, !exporting, enabled != edit.rawBradford else { return }
+        edit.raw_bradford = enabled ? true : nil
+        changed()
+    }
+    func setLensShading(_ amount: Double) {
+        guard isRaw, !exporting else { return }
+        let clamped = max(0.0, min(1.0, (amount * 100).rounded() / 100))
+        guard abs(clamped - edit.lensShading) > 1e-4 else { return }
+        edit.lens_shading = clamped > 1e-4 ? clamped : nil
+        changed(slow: true)
     }
     func applySlideView(_ view: String) {
         guard edit.material == "reversal", edit.effectiveSlideView != view else { return }

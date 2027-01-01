@@ -39,9 +39,9 @@ struct FinishPanel: View {
                 OpticalSectionHeader(title: "OPTICAL HARDWARE & EMULSION", detail: String(format: "%.0f MM", value.gate_mm))
                 HStack {
                     PanelHeading(title: "Film Settings", caption: session.filmName)
-                    if session.stock.id != "neutral" { resetButton(p) }
+                    if !session.stock.isDigital { resetButton(p) }
                 }
-            } else if session.stock.id != "neutral" && !isDefault {
+            } else if !session.stock.isDigital && !isDefault {
                 HStack {
                     Text(session.filmName).font(.subheadline).foregroundStyle(p.inkSecondary)
                     Spacer()
@@ -51,6 +51,38 @@ struct FinishPanel: View {
             if session.stock.id == "neutral" {
                 Text("Select a film to adjust grain, halation and diffusion.")
                     .foregroundStyle(p.inkSecondary).fixedSize(horizontal: false, vertical: true)
+            } else if session.stock.id == "natural" {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("BT.2020 2D chromaticity remap with exposure-scaled shadow desaturation and luminous highlight headroom.")
+                        .font(.footnote).foregroundStyle(p.inkSecondary).fixedSize(horizontal: false, vertical: true)
+                    HStack {
+                        Text("Color space").foregroundStyle(p.ink)
+                        Spacer()
+                        Text(session.edit.outputSpace?.title ?? "sRGB")
+                            .font(.system(.caption, design: .monospaced))
+                            .foregroundStyle(session.edit.outputSpace != nil ? p.signal : p.inkSecondary)
+                    }
+                    HStack(spacing: 0) {
+                        let spaceChoices: [(String, OutputColorSpace?)] = [
+                            ("sRGB", nil), ("P3", .displayP3), ("EDR 2.5×", .edr25), ("EDR 4×", .edr40)
+                        ]
+                        ForEach(spaceChoices, id: \.0) { label, mode in
+                            let selected = session.edit.outputSpace == mode
+                            Button { session.update { $0.outputSpace = mode } } label: {
+                                Text(label)
+                                    .font(.system(size: 13, weight: selected ? .semibold : .regular, design: .monospaced))
+                                    .foregroundStyle(selected ? p.ink : p.inkSecondary)
+                                    .frame(maxWidth: .infinity).frame(height: 44)
+                                    .contentShape(Rectangle())
+                                    .overlay(alignment: .bottom) {
+                                        Rectangle().fill(selected ? p.signal : p.line).frame(height: selected ? 2 : 0.5)
+                                    }
+                            }
+                            .accessibilityLabel("Color space \(label)")
+                            .accessibilityAddTraits(selected ? .isSelected : [])
+                        }
+                    }
+                }
             } else {
                 // Dark optical bezel chamber so anodized multi-coated glass rings keep physical contrast on D50 Light Table.
                 SpectralFilters(

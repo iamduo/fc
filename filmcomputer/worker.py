@@ -62,12 +62,12 @@ class Workspace:
     @staticmethod
     def _sample_or_decode(p,wide_tiff,with_native=True,daylight_gate=False,auto_exposure=False,raw_exposure='camera',
                           raw_profile_version=camera_exposure.CURRENT_VERSION,highlight_variant=None,
-                          highlight_recovery=False,bayer_chroma_clean=False):
+                          highlight_recovery=False,bayer_chroma_clean=False,raw_bradford=False,lens_shading=0.0):
         # Only the publicly credited included sample can use a disk preview.
         # User photos stay in memory except for the temporary display surfaces.
         from .photo import sha256
         if (auto_exposure and not daylight_gate and not highlight_variant and not highlight_recovery
-                and not bayer_chroma_clean
+                and not bayer_chroma_clean and not raw_bradford and lens_shading <= 0.0
                 and p.name=='p02.raf' and p.parent.name=='FilmComputerPublicRAWs'):
             from research.library import HOME, cached
             path=HOME/'.work/cache/sources.json'
@@ -83,7 +83,8 @@ class Workspace:
                      raw_profile_version=raw_profile_version,
                      daylight_gate=daylight_gate,auto_exposure=auto_exposure,raw_exposure=raw_exposure,
                      highlight_variant=highlight_variant,highlight_recovery=highlight_recovery,
-                     bayer_chroma_clean_enabled=bayer_chroma_clean)
+                     bayer_chroma_clean_enabled=bayer_chroma_clean,
+                     raw_bradford=raw_bradford,lens_shading_strength=lens_shading)
         return decoded if with_native else (decoded,None)
 
     @staticmethod
@@ -115,7 +116,7 @@ class Workspace:
 
     def _open(self,source,wide_tiff=True,*,with_native=True,daylight_gate=False,auto_exposure=False,raw_exposure='camera',
               raw_profile_version=camera_exposure.CURRENT_VERSION,highlight_variant=None,highlight_recovery=False,
-              bayer_chroma_clean=False):
+              bayer_chroma_clean=False,raw_bradford=False,lens_shading=0.0):
         p=Path(source).expanduser().resolve(strict=True)
         stat=p.stat()
         is_raw=p.suffix.lower()[1:] in RAWS
@@ -124,8 +125,10 @@ class Workspace:
         hl_flag=highlight_variant if is_raw else None
         hr_flag=bool(highlight_recovery) and is_raw and hl_flag is None
         bcc_flag=bool(bayer_chroma_clean) and is_raw and hl_flag is None
+        rb_flag=bool(raw_bradford) and is_raw
+        ls_val=round(float(lens_shading), 4) if is_raw and lens_shading > 0.0 else 0.0
         meter=auto_exposure and is_raw
-        key=(p,stat.st_mtime_ns,stat.st_size,tiff_flag,raw_flag,hr_flag,bcc_flag,meter,
+        key=(p,stat.st_mtime_ns,stat.st_size,tiff_flag,raw_flag,hr_flag,bcc_flag,rb_flag,ls_val,meter,
              raw_exposure if is_raw else None,raw_profile_version if is_raw else None,hl_flag)
         if key!=self.key:
             with self._cache_lock:
@@ -139,7 +142,7 @@ class Workspace:
                                                     raw_profile_version=raw_profile_version,
                                                     daylight_gate=raw_flag,auto_exposure=meter,raw_exposure=raw_exposure,
                                                     highlight_variant=hl_flag,highlight_recovery=hr_flag,
-                                                    bayer_chroma_clean=bcc_flag)
+                                                    bayer_chroma_clean=bcc_flag,raw_bradford=rb_flag,lens_shading=ls_val)
                 entry=_OpenedPhoto(Darkroom(working),NativeSource(full))
                 with self._cache_lock:
                     self._cache[key]=entry
@@ -210,7 +213,7 @@ class Workspace:
                 cfg=recipe.settings
             else:
                 cfg=replace(cfg,**{key:getattr(recipe.settings,key)
-                                   for key in ('wide_tiff','one_light','auto_exposure','raw_exposure','raw_profile_version','assist','highlight_recovery','asymmetric_dir','two_pop_grain','bayer_chroma_clean')
+                                   for key in ('wide_tiff','one_light','auto_exposure','raw_exposure','raw_profile_version','assist','highlight_recovery','asymmetric_dir','two_pop_grain','bayer_chroma_clean','raw_bradford','lens_shading')
                                    if key not in settings})
         if cfg.one_light and not is_raw:
             raise ValueError('One-light mode requires a RAW photograph')
@@ -226,7 +229,8 @@ class Workspace:
                               raw_profile_version=cfg.raw_profile_version,
                               daylight_gate=daylight,auto_exposure=cfg.auto_exposure,raw_exposure=cfg.raw_exposure,
                               highlight_variant=highlight_variant,highlight_recovery=highlight_recovery,
-                              bayer_chroma_clean=bayer_chroma_clean)
+                              bayer_chroma_clean=bayer_chroma_clean,
+                              raw_bradford=cfg.raw_bradford,lens_shading=cfg.lens_shading)
         room=open_source(daylight_gate,with_native=not request.get('contact'),
                          highlight_variant=cfg.highlight_variant,highlight_recovery=use_hr,bayer_chroma_clean=use_bcc)
         photo=room.photo
@@ -290,7 +294,7 @@ class Workspace:
             # Swift uses absence to preserve legacy secondary-family Lab Tech defaults.
             reply['settings']={k:v for k,v in state['settings'].items() if k!='auto_exposure'}
         if not is_raw:
-            reply['settings']={k:v for k,v in reply['settings'].items() if k not in ('raw_exposure','raw_profile_version')}
+            reply['settings']={k:v for k,v in reply['settings'].items() if k not in ('raw_exposure','raw_profile_version','raw_bradford','lens_shading')}
         if request.get('uncropped') and photo.info['latitude']=='raw':
             reply['camera_metadata']=camera_metadata(photo.path)
         # The editor can keep this exact decision across a viewer switch
@@ -337,7 +341,8 @@ class Workspace:
                                     raw_profile_version=cfg.raw_profile_version,
                                     wide_tiff=cfg.wide_tiff,one_light=cfg.one_light,daylight_gate=daylight_gate,
                                     highlight_variant=cfg.highlight_variant,highlight_recovery=use_hr,
-                                    bayer_chroma_clean_enabled=use_bcc)
+                                    bayer_chroma_clean_enabled=use_bcc,
+                                    raw_bradford=cfg.raw_bradford,lens_shading_strength=cfg.lens_shading)
                         self._native.photo=loaded
                         with self._cache_lock:
                             self._trim_native()
@@ -647,7 +652,7 @@ class Workspace:
                 clip_disp=self.sizes.get(edge) or replace(photo,rgb=resize(photo.rgb,edge))
                 active_f=None if bypass else cfg.active_scan
                 pre_rgb=None
-                if cfg.stock != 'neutral' and not cfg.independent_variant:
+                if cfg.stock not in ('neutral', 'natural') and not cfg.independent_variant:
                     t_pre=renderer.prepare(shown)
                     pre_rgb=scan_render.pregamut_accelerated(clip_disp.rgb, shown.settings, t_pre, checkpoint)
                     if (shown.settings.crop is not None or shown.settings.geometry is not None) and not request.get('uncropped'):

@@ -11,7 +11,7 @@ def main():
     parser=ArgumentParser(prog='film',description=__doc__)
     parser.add_argument('source',type=Path)
     parser.add_argument('output',type=Path,help='New .png, .tif or .jpg, or a folder with --compare')
-    parser.add_argument('--material',choices=(*FAMILIES, 'bw'),default='negative')
+    parser.add_argument('--material',choices=(*FAMILIES, 'bw', 'natural'),default='negative')
     parser.add_argument('--negative-stock',choices=tuple(NEGATIVES),default='portra400')
     parser.add_argument('--slide-stock',choices=tuple(SLIDES),default='ektachrome100')
     parser.add_argument('--slide-view',choices=slide_view.VIEWS,
@@ -69,6 +69,10 @@ def main():
                         help='Meter and correct RAW exposure before film development (default off)')
     parser.add_argument('--raw-exposure',choices=('camera','linear'),
                         help='Fixed camera baseline (default) or unscaled linear RAW. Auto overrides this setting.')
+    parser.add_argument('--raw-bradford',action='store_true',default=False,
+                        help='Opt-in DNG ColorMatrix1/2 + Bradford chromatic adaptation on RAW inputs')
+    parser.add_argument('--lens-shading',type=float,default=0.0,
+                        help='Opt-in aperture-aware radial lens shading strength 0.0..1.0 (default 0.0)')
     parser.add_argument('--one-light',action='store_true',help='Decode RAWs with fixed daylight WB and strict native enlarger balance (RAW only)')
     parser.add_argument('--no-highlight-recovery',dest='highlight_recovery',action='store_false',default=True,
                         help='Disable RAW partial-clipping highlight recovery on color negatives')
@@ -141,12 +145,14 @@ def main():
                        one_light=recipe.settings.one_light,daylight_gate=recipe.settings.one_light or recipe.scene_wb is not None,
                        highlight_variant=recipe.settings.highlight_variant,
                        highlight_recovery=recipe.settings.use_highlight_recovery,
-                       bayer_chroma_clean_enabled=recipe.settings.use_bayer_chroma_clean)
+                       bayer_chroma_clean_enabled=recipe.settings.use_bayer_chroma_clean,
+                       raw_bradford=recipe.settings.raw_bradford,
+                       lens_shading_strength=recipe.settings.lens_shading)
             jobs=[(args.output,recipe)]
         else:
             if args.material!='reversal' and (args.slide_stock!='ektachrome100' or args.slide_view):
                 parser.error('Use --material reversal for slide stocks')
-            if args.material=='neutral' and args.filter:
+            if args.material in ('neutral', 'natural') and args.filter:
                 parser.error('Select a film stock for lens filters')
             if args.material!='negative' and args.negative_stock!='portra400':
                 parser.error('Use --material negative for negative stocks')
@@ -181,7 +187,8 @@ def main():
             use_bcc=bcc_opt and not hl_var and not args.stock_grain and bayer_chroma_clean.supports_stock(target_stock) and is_raw
             decoded=load(args.source,with_native=edge==0,one_light=args.one_light,
                          daylight_gate=dg,auto_exposure=args.auto_exposure,raw_exposure=args.raw_exposure or 'camera',
-                         highlight_variant=hl_var,highlight_recovery=use_hr,bayer_chroma_clean_enabled=use_bcc)
+                         highlight_variant=hl_var,highlight_recovery=use_hr,bayer_chroma_clean_enabled=use_bcc,
+                         raw_bradford=args.raw_bradford,lens_shading_strength=args.lens_shading)
             working,photo=decoded if edge==0 else (decoded,decoded)
             desk=Darkroom(working)
             slide=args.material=='reversal'
@@ -231,7 +238,9 @@ def main():
                 bw_grade=args.bw_grade,
                 bw_tone=args.bw_tone,
                 bw_split_soft=args.bw_split_soft,
-                bw_split_hard=args.bw_split_hard)
+                bw_split_hard=args.bw_split_hard,
+                raw_bradford=args.raw_bradford,
+                lens_shading=args.lens_shading)
             if args.compare:
                 if args.material=='neutral':parser.error('Select a film to compare against neutral')
                 jobs=[(args.output/(label+'.png'),r) for label,r in desk.comparisons(settings)]
@@ -239,7 +248,8 @@ def main():
                     photo=load(args.source,edge=edge,anchor=photo.anchor,expected=photo.digest,
                                raw_exposure=settings.raw_exposure,auto_exposure=settings.auto_exposure,
                                raw_profile_version=settings.raw_profile_version,one_light=args.one_light,daylight_gate=dg,
-                               highlight_variant=hl_var,highlight_recovery=use_hr,bayer_chroma_clean_enabled=use_bcc)
+                               highlight_variant=hl_var,highlight_recovery=use_hr,bayer_chroma_clean_enabled=use_bcc,
+                               raw_bradford=args.raw_bradford,lens_shading_strength=args.lens_shading)
             else:jobs=[(args.output,desk.resolve(settings))]
         for target,recipe in jobs:
             export(recipe,photo,target,edge=edge,output_edge=args.output_edge,

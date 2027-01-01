@@ -415,6 +415,7 @@ data class Stock(
     val parent: String get() = if (id == "ektachrome100") "reversal" else id
     val paper: Boolean get() = family == "Negative"
     val isBW: Boolean get() = family == "B&W"
+    val isDigital: Boolean get() = id == "neutral" || id == "natural"
     val hasPaper: Boolean get() = paper || isBW
     val slide: Boolean get() = family == "Reversal"
     val instant: Boolean get() = family == "Instant"
@@ -530,7 +531,7 @@ data class Catalog(
             "Original" to indexed.filter { it.second.id == "original" },
             "B&W Sheet · Lab" to indexed.filter { it.second.isBW },
             "Under Review" to underReviewSubgroups().flatMap { it.second },
-            "Baseline" to indexed.filter { it.second.id == "neutral" },
+            "Baseline" to indexed.filter { it.second.isDigital },
         ).filter { it.second.isNotEmpty() }
     }
 }
@@ -779,6 +780,8 @@ data class Edit(
     val autoExposure: Boolean = false,
     val rawExposure: RAWExposure = RAWExposure.CAMERA,
     val rawProfileVersion: Int = RAWExposure.CURRENT_PROFILE_VERSION,
+    val rawBradford: Boolean = false,
+    val lensShading: Double = 0.0,
     val recipeAnchor: Double? = null,
     val paper: String? = null,
     val stockGrain: Boolean = false,
@@ -985,7 +988,7 @@ data class Edit(
     fun model(stock: Stock, catalog: Catalog, sceneWB: DoubleArray? = null): String {
         var digest = baseModel(stock, catalog)
         val extraFilter: LensFilter? = when {
-            stock.id == "neutral" -> null
+            stock.isDigital -> null
             stock.slide -> lensFilter
             else -> lens
         }
@@ -1006,7 +1009,7 @@ data class Edit(
         if (stock.slide && slideView == "lightbox") {
             digest = sha256Hex(digest + catalog.slideViewModel + "lightbox")
         }
-        if (stock.id != "neutral") {
+        if (!stock.isDigital) {
             val opt = catalog.opticalLabModel
             if (chemicalAcutance) digest = sha256Hex(digest + opt + "chemical-acutance-v1")
             lensGlass?.let { digest = sha256Hex(digest + opt + "lens-glass-${it.wire}-v1") }
@@ -1031,6 +1034,8 @@ data class Edit(
                 }
                 activeBWTone(stock)?.let { digest = sha256Hex(digest + bw + "bw-tone-${it.wire}-v1") }
             }
+        } else if (stock.id == "natural") {
+            outputSpace?.let { digest = sha256Hex(digest + catalog.displayOutputModel + "output-space-${it.wire}-v1") }
         }
         return digest
     }

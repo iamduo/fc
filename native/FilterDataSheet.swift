@@ -111,7 +111,7 @@ private enum ReferenceStock: String, CaseIterable, Identifiable {
         let positiveIDs: Set<String> = [
             "ektachrome100", "provia100f", "velvia100", "velvia50",
             "astia100f", "provia400x", "e100vs", "kodachrome25", "kodachrome200",
-            "kodachrome64", "reversal", "original", "fp100c", "instant", "neutral"
+            "kodachrome64", "reversal", "original", "fp100c", "instant", "neutral", "natural"
         ]
         if positiveIDs.contains(id) { return .ektachrome100 }
         return .portra400

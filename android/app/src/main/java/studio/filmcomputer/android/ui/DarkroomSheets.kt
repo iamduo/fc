@@ -145,6 +145,7 @@ private fun Stock.isCinemaStock(): Boolean =
 
 private fun Stock.processMediumTag(edit: Edit?, catalog: studio.filmcomputer.android.core.Catalog): String = when {
     id == "neutral" -> "LINEAR SRGB"
+    id == "natural" -> "NATURAL 2D"
     isBW -> "B&W SHEET"
     slide -> if (edit?.slideView == "lightbox") "D50 LIGHTBOX" else "E-6 LAB SCAN"
     instant -> "PEEL-APART"
@@ -759,11 +760,39 @@ fun StockAndFinishSheet(
                         showDetails = false,
                         onSelectMode = { mode -> onUpdateEdit { it.selectRawExposure(mode) } },
                         onToggleAuto = { on -> onUpdateEdit { it.withAutoExposure(on) } },
+                        onToggleBradford = { on -> onUpdateEdit { it.copy(rawBradford = on) } },
+                        onChangeLensShading = { v -> onUpdateEdit { it.copy(lensShading = v) } },
                     )
                     HairlineDivider()
                 }
                 if (stock.id == "neutral") {
                     Text("Select a film stock to adjust grain, halation, diffusion, and filters.", color = palette.ink2)
+                } else if (stock.id == "natural") {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OpticalSectionHeader(
+                            index = "01",
+                            title = "Natural 2D color space",
+                            trailing = edit.outputSpace?.title ?: "sRGB",
+                            trailingAccent = edit.outputSpace != null,
+                        )
+                        Text(
+                            "BT.2020 2D chromaticity remap with exposure-scaled shadow desaturation and luminous highlight headroom.",
+                            fontSize = 12.sp,
+                            color = palette.ink2,
+                            lineHeight = 17.sp,
+                        )
+                        val spaces = listOf<Pair<String, OutputColorSpace?>>(
+                            "sRGB" to null,
+                            "P3" to OutputColorSpace.DISPLAY_P3,
+                            "EDR 2.5×" to OutputColorSpace.EDR_2_5,
+                            "EDR 4×" to OutputColorSpace.EDR_4_0,
+                        )
+                        OpticalSegmentedBar(
+                            labels = spaces.map { it.first },
+                            selectedIndex = spaces.indexOfFirst { it.second == edit.outputSpace }.coerceAtLeast(0),
+                            onSelect = { idx -> onUpdateEdit { it.copy(outputSpace = spaces[idx].second) } },
+                        )
+                    }
                 } else {
                     val isDefault = edit.finish == Finish() && edit.lens == null && !edit.oneLight &&
                         (frame != null || stock.overridePaper(edit.paper, catalog) == null) && !edit.stockGrain
@@ -1103,6 +1132,8 @@ fun RawExposureControls(
     showDetails: Boolean,
     onSelectMode: (RAWExposure) -> Unit,
     onToggleAuto: (Boolean) -> Unit,
+    onToggleBradford: ((Boolean) -> Unit)? = null,
+    onChangeLensShading: ((Double) -> Unit)? = null,
 ) {
     val palette = LocalOpticalPalette.current
     var showRawDetails by remember { mutableStateOf(false) }
@@ -1214,6 +1245,54 @@ fun RawExposureControls(
                 }
             }
         }
+        if (onToggleBradford != null || onChangeLensShading != null) {
+            HairlineDivider()
+            OpticalSectionHeader(
+                index = "02",
+                title = "RAW color & lens shading",
+                trailing = if (edit.rawBradford || edit.lensShading > 1e-4) "ACTIVE" else "OPTIONAL",
+                trailingAccent = edit.rawBradford || edit.lensShading > 1e-4,
+            )
+            if (onToggleBradford != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text("DNG Bradford color", fontSize = 12.5.sp, color = palette.ink, fontWeight = FontWeight.Medium)
+                        Text(
+                            "Dual-illuminant DNG matrix interpolation with Bradford adaptation.",
+                            fontSize = 10.5.sp, color = palette.ink2, lineHeight = 14.sp,
+                        )
+                    }
+                    OpticalMeterSwitch(checked = edit.rawBradford, onCheckedChange = onToggleBradford)
+                }
+            }
+            if (onChangeLensShading != null) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text("Lens shading", fontSize = 12.5.sp, color = palette.ink, fontWeight = FontWeight.Medium)
+                        Text(
+                            "${kotlin.math.round(edit.lensShading.coerceIn(0.0, 1.0) * 100).toInt()}%",
+                            fontSize = 11.sp, fontFamily = FontFamily.Monospace,
+                            color = if (edit.lensShading > 1e-4) palette.signal else palette.ink2,
+                        )
+                    }
+                    androidx.compose.material3.Slider(
+                        value = edit.lensShading.coerceIn(0.0, 1.0).toFloat(),
+                        onValueChange = { v: Float ->
+                            val snapped = kotlin.math.round(v.toDouble().coerceIn(0.0, 1.0) * 20.0) / 20.0
+                            onChangeLensShading(if (snapped < 0.01) 0.0 else snapped)
+                        },
+                        valueRange = 0f..1f,
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -1234,6 +1313,8 @@ fun PreciseControlDialog(
     exifCompensation: Double?,
     onSelectRawMode: (RAWExposure) -> Unit,
     onToggleAutoExposure: (Boolean) -> Unit,
+    onToggleRawBradford: ((Boolean) -> Unit)? = null,
+    onChangeLensShading: ((Double) -> Unit)? = null,
     onApplyValue: (Double) -> Unit,
     onReset: () -> Unit,
     onDismiss: () -> Unit,
@@ -1324,6 +1405,8 @@ fun PreciseControlDialog(
                         showDetails = true,
                         onSelectMode = onSelectRawMode,
                         onToggleAuto = onToggleAutoExposure,
+                        onToggleBradford = onToggleRawBradford,
+                        onChangeLensShading = onChangeLensShading,
                     )
                 }
 

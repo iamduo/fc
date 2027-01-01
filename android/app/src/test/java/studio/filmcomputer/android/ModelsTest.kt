@@ -714,4 +714,87 @@ class ModelsTest {
             tmpDir.deleteRecursively()
         }
     }
+
+    @Test
+    fun naturalFinishAndRawBradfordLensShadingParity() {
+        fun stock(id: String, name: String, family: String) = Stock(
+            id = id, name = name, family = family,
+            model = "m-$id", fast = "f-$id", revision = "$id-v1",
+            axes = null, baseline = null,
+            areaModel = "m-$id", areaRevision = "$id-v1",
+            grainModel = null, grainRevision = null, grainScale = 1.0,
+        )
+        val catalog = Catalog(
+            stocks = listOf(
+                stock("negative", "Portra 400", "Negative"),
+                stock("neutral", "Neutral", "Baseline"),
+                stock("natural", "Natural", "Baseline"),
+            ),
+            raw = setOf("dng"),
+            compatible = emptyList(),
+            lenses = emptyList(),
+            lensModel = "lm",
+            balanceModel = "bm",
+            paperModels = emptyMap(),
+            inputVersion = "iv1",
+            transform = "tr1",
+            displayOutputModel = "dom1",
+            cameraProfiles = mapOf("dng/samsung/sm-s928b" to 1.5),
+        )
+
+        val baselineIds = catalog.groupedStocks().first { it.first == "Baseline" }.second.map { it.second.id }
+        assertEquals(listOf("neutral", "natural"), baselineIds)
+
+        val natIdx = catalog.indexOfStock("natural")
+        val nat = catalog.stocks[natIdx]
+        assertTrue(nat.isDigital)
+        assertEquals(RAWExposure.CURRENT_PROFILE_VERSION, 2)
+
+        val frame = Frame(
+            id = "raw-nat-1", name = "Test", file = "source.dng",
+            width = 4000, height = 3000, anchor = 0.0, createdMs = 0L,
+            cameraEV = 1.5, cameraModel = "samsung/sm-s928b", dngBaselineEV = 0.0,
+        )
+        val edit = Edit(
+            index = natIdx,
+            assisted = false,
+            rawExposure = RAWExposure.CAMERA,
+            rawProfileVersion = RAWExposure.CURRENT_PROFILE_VERSION,
+            rawBradford = true,
+            lensShading = 0.75,
+            outputSpace = OutputColorSpace.EDR_2_5,
+        )
+        assertNull(studio.filmcomputer.android.core.MeterCacheKey.from(frame, edit.copy(assisted = true), catalog))
+
+        // MeterCacheKey changes for film stocks when rawBradford or lensShading toggles
+        val negEdit = Edit(index = 0, assisted = true, rawBradford = false, lensShading = 0.0)
+        val k0 = studio.filmcomputer.android.core.MeterCacheKey.from(frame, negEdit, catalog)
+        val kBr = studio.filmcomputer.android.core.MeterCacheKey.from(frame, negEdit.copy(rawBradford = true), catalog)
+        val kLs = studio.filmcomputer.android.core.MeterCacheKey.from(frame, negEdit.copy(lensShading = 0.5), catalog)
+        assertFalse(k0 == kBr)
+        assertFalse(k0 == kLs)
+
+        val json = RecipeCodec.encode(frame, edit, Decision(), catalog, anchorOverride = 1.5)
+        val settings = JSONObject(json).getJSONObject("settings")
+        assertEquals("natural", settings.getString("material"))
+        assertEquals(2, settings.getInt("raw_profile_version"))
+        assertTrue(settings.getBoolean("raw_bradford"))
+        assertEquals(0.75, settings.getDouble("lens_shading"), 1e-6)
+        assertEquals("edr_2_5", settings.getString("output_space"))
+
+        val replayed = RecipeCodec.decodeAndReplay(json, frame, catalog)
+        assertEquals(natIdx, replayed.index)
+        assertEquals(2, replayed.rawProfileVersion)
+        assertTrue(replayed.rawBradford)
+        assertEquals(0.75, replayed.lensShading, 1e-6)
+        assertEquals(OutputColorSpace.EDR_2_5, replayed.outputSpace)
+
+        val tmpDir = kotlin.io.path.createTempDirectory("fc-nat-store").toFile()
+        try {
+            val store = LibraryStore(tmpDir)
+            assertEquals(edit, store.decodeEdit(JSONObject(store.encodeEdit(edit).toString())))
+        } finally {
+            tmpDir.deleteRecursively()
+        }
+    }
 }

@@ -5962,4 +5962,59 @@ import XCTest
             XCTAssertEqual(Session(frame, savedData: try JSONEncoder().encode(splitEdit)).edit, splitEdit)
         }
     }
+
+    func testNaturalColorAndRawColorOptions() async throws {
+        let cpu = Darkroom(backend: .cpu)
+        let gpu = Darkroom(backend: .metal)
+        let frame = try await fixture()
+
+        // Natural is appended strictly after prior stocks so indices never shift.
+        let natIdx = try XCTUnwrap(frame.stocks.firstIndex { $0.id == "natural" })
+        XCTAssertTrue(frame.stocks[natIdx].isDigital)
+        XCTAssertGreaterThan(natIdx, 7)
+
+        // 1. CPU vs Metal GPU parity for Natural across sRGB, Display P3, and EDR 2.5x.
+        for space in [nil, OutputColorSpace.displayP3, OutputColorSpace.edr25] {
+            var edit = Edit(index: natIdx, assisted: false)
+            edit.manual = [.exposure: 0.25, .warmth: 0.06, .tint: -0.03]
+            edit.outputSpace = space
+            let imgCPU = try await cpu.develop(frame, edit)
+            let imgGPU = try await gpu.develop(frame, edit)
+            let diff = meanAbsDiff(imgCPU, imgGPU)
+            XCTAssertLessThan(diff, 4.0, "Natural CPU/Metal mismatch for space=\(String(describing: space)): \(diff)")
+            if space == .displayP3 {
+                XCTAssertEqual(imgCPU.colorSpace?.name, CGColorSpace.displayP3)
+                XCTAssertEqual(imgGPU.colorSpace?.name, CGColorSpace.displayP3)
+            } else if space == .edr25 {
+                XCTAssertEqual(imgCPU.colorSpace?.name, CGColorSpace.itur_2100_PQ)
+                XCTAssertEqual(imgGPU.colorSpace?.name, CGColorSpace.itur_2100_PQ)
+            }
+
+            let dec = try await cpu.resolve(frame, edit)
+            let recipe = Recipe(frame, edit: edit, decision: dec)
+            XCTAssertEqual(recipe.settings.material, "natural")
+            let decoded = try JSONDecoder().decode(Recipe.self, from: JSONEncoder().encode(recipe))
+            let replayed = try decoded.replay(on: frame)
+            XCTAssertEqual(replayed.index, natIdx)
+            XCTAssertEqual(replayed.outputSpace, space)
+            XCTAssertEqual(Session(frame, savedData: try JSONEncoder().encode(edit)).edit, edit)
+        }
+
+        // 2. Opt-in rawBradford and lensShading round-trip on RAW Frame without bumping rawProfileVersion.
+        XCTAssertEqual(RAWExposure.currentProfileVersion, 2)
+        let rawFrame = Frame(id: frame.id, name: "SyntheticRaw", file: "source.dng",
+                             width: frame.width, height: frame.height, anchor: 0, example: false)
+        var rawEdit = Edit(rawBradford: true, lensShading: 0.65, index: natIdx, assisted: false)
+        rawEdit.rawExposure = .camera
+        rawEdit.rawProfileVersion = RAWExposure.currentProfileVersion
+        let rawRecipe = Recipe(rawFrame, edit: rawEdit, decision: Decision())
+        XCTAssertEqual(rawRecipe.settings.raw_profile_version, 2)
+        XCTAssertEqual(rawRecipe.settings.raw_bradford, true)
+        XCTAssertEqual(rawRecipe.settings.lens_shading ?? 0, 0.65, accuracy: 1e-4)
+        let rawDecoded = try JSONDecoder().decode(Recipe.self, from: JSONEncoder().encode(rawRecipe))
+        let rawReplayed = try rawDecoded.replay(on: rawFrame)
+        XCTAssertEqual(rawReplayed.rawBradford, true)
+        XCTAssertEqual(rawReplayed.lensShading ?? 0, 0.65, accuracy: 1e-4)
+        XCTAssertEqual(rawReplayed.rawProfileVersion, 2)
+    }
 }

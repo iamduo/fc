@@ -36,6 +36,8 @@ struct MeterKey: Hashable {
     let sceneLight: SceneLightPrior?
     let autoExposure: Bool
     let rawExposure: RAWExposure?
+    let rawBradford: Bool
+    let lensShadingMilli: Int
     let cameraCurve: [Double]?
     let anchor: Double?
     let highlightVariant: String?
@@ -58,6 +60,8 @@ struct MeterKey: Hashable {
         sceneLight = edit.activeSceneLight
         autoExposure = frame.raw && edit.autoExposure == true
         rawExposure = frame.raw && !autoExposure ? edit.rawExposure : nil
+        rawBradford = frame.raw && edit.useRawBradford
+        lensShadingMilli = frame.raw ? Int((edit.lensShadingStrength * 1000).rounded()) : 0
         cameraCurve = edit.cameraExposure(frame).curve
         anchor = edit.inputAnchor(frame)
         highlightVariant = frame.raw ? edit.highlightVariant : nil
@@ -89,6 +93,8 @@ private struct WorkingKey: Hashable {
     let oneLight: Bool
     let highlightRecovery: Bool
     let bayerChromaClean: Bool
+    let rawBradford: Bool
+    let lensShadingMilli: Int
     let anchor: Double?
     let cameraCurve: [Double]?
     let highlightVariant: String?
@@ -105,7 +111,9 @@ private struct WorkingKey: Hashable {
         // negative or Vision boxes when a camera curve is active.
         let profile = cameraCurve == nil ? "" : "-p\(RAWExposure.currentProfileVersion)"
         let hl = highlightVariant.map { "-h-\($0)" } ?? ""
-        return "\(id)-\(wideTIFF ? "w" : "s")\(oneLight ? "-o" : "")\(highlightRecovery ? "-hr" : "")\(bayerChromaClean ? "-bcc" : "")" + suffix + profile + hl
+        let br = rawBradford ? "-br" : ""
+        let ls = lensShadingMilli > 0 ? "-ls\(lensShadingMilli)" : ""
+        return "\(id)-\(wideTIFF ? "w" : "s")\(oneLight ? "-o" : "")\(highlightRecovery ? "-hr" : "")\(bayerChromaClean ? "-bcc" : "")" + br + ls + suffix + profile + hl
     }
 }
 
@@ -565,7 +573,7 @@ private func renderControls(stock: Stock, process: Film, edit: Edit, width: Int,
     var filter: Int32 = 0
     if stock.isBW, let bf = edit.activeBWFilter {
         filter = bf.filterSlot
-    } else if stock.id != "neutral", let lens = edit.lens {
+    } else if !stock.isDigital, let lens = edit.lens {
         guard let index = Catalog.shared.lenses.firstIndex(of: lens) else { throw Failure("Missing lens filter.") }
         filter = Int32(index + 1)
     }
@@ -728,7 +736,9 @@ private actor NativePrinter {
                                   daylightGate: wkey.oneLight, cameraCurve: wkey.cameraCurve,
                                   highlightPack: wkey.highlightPackPath,
                                   highlightRecovery: wkey.highlightRecovery,
-                                  bayerChromaClean: wkey.bayerChromaClean)
+                                  bayerChromaClean: wkey.bayerChromaClean,
+                                  rawBradford: wkey.rawBradford,
+                                  lensShading: Double(wkey.lensShadingMilli) / 1000.0)
         guard rgb.w == frame.width, rgb.h == frame.height else {
             throw Failure("Decoded dimensions differ from the imported photograph.")
         }
@@ -755,7 +765,9 @@ private actor NativePrinter {
                                         daylightGate: wkey.oneLight, cameraCurve: wkey.cameraCurve,
                                         highlightPack: wkey.highlightPackPath,
                                         highlightRecovery: wkey.highlightRecovery,
-                                        bayerChromaClean: wkey.bayerChromaClean),
+                                        bayerChromaClean: wkey.bayerChromaClean,
+                                        rawBradford: wkey.rawBradford,
+                                        lensShading: Double(wkey.lensShadingMilli) / 1000.0),
               rgb.w == frame.width, rgb.h == frame.height else { return }
         guard !Task.isCancelled else { return }
         if Self.hasHeadroom(for: bytes) {
@@ -922,6 +934,8 @@ private actor NativePrinter {
                                               highlightPack: wkey.highlightPackPath,
                                               highlightRecovery: wkey.highlightRecovery,
                                               bayerChromaClean: wkey.bayerChromaClean,
+                                              rawBradford: wkey.rawBradford,
+                                              lensShading: Double(wkey.lensShadingMilli) / 1000.0,
                                               cancelToken: cancelToken) { source, wb in
                     try renderTile(nil, source, 0, wb)
                 }
@@ -1037,10 +1051,10 @@ actor Darkroom {
         let ad = asymDir && stock.supportsNegativeFidelity
         let tp = twoPopGrain && stock.supportsNegativeFidelity
         let fidTag = (ad || tp) ? "#f:\(ad ? 1 : 0)\(tp ? 1 : 0)" : ""
-        let am: Int32 = stock.id != "neutral" ? acutanceMode : 0
-        let lg: Int32 = stock.id != "neutral" ? lensGlass : 0
-        let dp: Int32 = stock.id != "neutral" ? devProcess : 0
-        let sl: Int32 = stock.id != "neutral" ? sceneLight : 0
+        let am: Int32 = !stock.isDigital ? acutanceMode : 0
+        let lg: Int32 = !stock.isDigital ? lensGlass : 0
+        let dp: Int32 = !stock.isDigital ? devProcess : 0
+        let sl: Int32 = !stock.isDigital ? sceneLight : 0
         let optTag = (am != 0 || lg != 0 || dp != 0 || sl != 0) ? "#o:\(am),\(lg),\(dp),\(sl)" : ""
         if let draft {
             if let (last, lastOL, lastWB, lastP, lastAD, lastTP, lastOpt, film) = variation,
@@ -1136,6 +1150,8 @@ actor Darkroom {
                           oneLight: frame.raw && edit.daylightGate,
                           highlightRecovery: frame.raw && edit.useHighlightRecovery,
                           bayerChromaClean: frame.raw && edit.useBayerChromaClean,
+                          rawBradford: frame.raw && edit.useRawBradford,
+                          lensShadingMilli: frame.raw ? Int((edit.lensShadingStrength * 1000).rounded()) : 0,
                           anchor: edit.inputAnchor(frame),
                           cameraCurve: edit.cameraExposure(frame).curve,
                           highlightVariant: frame.raw ? edit.highlightVariant : nil)
@@ -1171,7 +1187,9 @@ actor Darkroom {
                                        wideTIFF: key.wideTIFF, daylightGate: key.oneLight, cameraCurve: key.cameraCurve,
                                        highlightPack: key.highlightPackPath,
                                        highlightRecovery: key.highlightRecovery,
-                                       bayerChromaClean: key.bayerChromaClean)
+                                       bayerChromaClean: key.bayerChromaClean,
+                                       rawBradford: key.rawBradford,
+                                       lensShading: Double(key.lensShadingMilli) / 1000.0)
         return (key, cache(frame, original, key: key))
     }
 
@@ -1215,7 +1233,7 @@ actor Darkroom {
 
     func resolve(_ frame: Frame, _ edit: Edit) async throws -> Decision {
         try Task.checkCancellation()
-        if !edit.assisted { return Decision() }
+        if !edit.assisted || frame.stocks[edit.index].id == "natural" { return Decision() }
         if let frozen = edit.frozen { return frozen }
         let key = MeterKey(frame, edit)
         if let d = decisions[key] { return d }
@@ -1568,7 +1586,7 @@ actor Darkroom {
             guard pad_scan_apply_linear(finalRaster.data, Int32(finalRaster.w), Int32(finalRaster.h), params, 1) == 1 else {
                 throw Failure("Could not evaluate Finish scopes.")
             }
-        } else if evalEdit.parentStock.id != "neutral" {
+        } else if !evalEdit.parentStock.isDigital {
             let identParams = ScanFinish.identity.params28()
             guard pad_scan_apply_linear(finalRaster.data, Int32(finalRaster.w), Int32(finalRaster.h), identParams, 1) == 1 else {
                 throw Failure("Could not evaluate Finish scopes.")

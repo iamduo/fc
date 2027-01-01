@@ -605,7 +605,7 @@ enum ScanSupport {
 
     static func disabledReason(material: String) -> String {
         switch material {
-        case "neutral": return "Choose a negative or slide to use Finish."
+        case "neutral", "natural": return "Choose a negative or slide to use Finish."
         case "original": return "Finish is unavailable on Original 01."
         case "instant": return "Finish is unavailable on instant prints."
         default: return ""

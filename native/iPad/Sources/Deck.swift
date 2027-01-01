@@ -23,7 +23,7 @@ struct OpticalInstrumentRail: View {
 
     private var stockDetail: String {
         let review = session.edit.virtual == nil && session.stock.isUnderReview ? "  Under review" : ""
-        let lens = session.stock.id != "neutral" ? session.edit.lens.map { "  " + $0.rawValue } ?? "" : ""
+        let lens = !session.stock.isDigital ? session.edit.lens.map { "  " + $0.rawValue } ?? "" : ""
         let gate = session.edit.oneLight == true ? "  One-light" : ""
         let output = session.stock.slide && session.editingStage == .develop ? "  " + session.edit.slideViewName : ""
         let scanTag = session.edit.activeScan != nil ? "  Finish" : ""
@@ -31,6 +31,7 @@ struct OpticalInstrumentRail: View {
             return (roll.follows(session) ? "Following roll" : "This frame only") + review + lens + gate + output + scanTag
         }
         if session.stock.id == "neutral" { return "sRGB" + gate }
+        if session.stock.id == "natural" { return "Natural 2D" + gate }
         return session.stock.family + String(format: "  /  %.0f mm", session.edit.finish.gate_mm) + review + lens + gate + output + scanTag
     }
 
@@ -652,7 +653,7 @@ struct OpticalInstrumentRail: View {
                     .accessibilityLabel("\(session.filmName), \(stockDetail)")
                     .accessibilityHint("Opens film stock and settings")
 
-                    if session.stock.id != "neutral" {
+                    if !session.stock.isDigital {
                         HStack(spacing: 4) {
                             ForEach(gates, id: \.self) { mm in
                                 let active = Double(mm) == session.edit.finish.gate_mm
@@ -680,7 +681,7 @@ struct OpticalInstrumentRail: View {
                 }
             }
 
-            if session.stock.id != "neutral" {
+            if !session.stock.isDigital {
                 SpectralSensitivityCard(
                     stockID: session.stock.id,
                     mountedFilter: session.edit.lens,
@@ -840,7 +841,7 @@ struct Deck: View {
             HStack(spacing: 0) {
                 HStack(spacing: 8) {
                     stock
-                    if !layout.compact && session.stock.id != "neutral" && !(session.editingStage == .output && session.stock.paper) {
+                    if !layout.compact && !session.stock.isDigital && !(session.editingStage == .output && session.stock.paper) {
                         compactFilterPill(p)
                     }
                 }
@@ -920,7 +921,7 @@ struct Deck: View {
 
     private var stockDetail: String {
         let review = session.edit.virtual == nil && session.stock.isUnderReview ? "  Under review" : ""
-        let lens = session.stock.id != "neutral" ? session.edit.lens.map { "  " + $0.rawValue } ?? "" : ""
+        let lens = !session.stock.isDigital ? session.edit.lens.map { "  " + $0.rawValue } ?? "" : ""
         let gate = session.edit.oneLight == true ? "  One-light" : ""
         let output = session.stock.slide && session.editingStage == .develop ? "  " + session.edit.slideViewName : ""
         let scanTag = session.edit.activeScan != nil ? "  Finish" : ""
@@ -928,6 +929,7 @@ struct Deck: View {
             return (roll.follows(session) ? "Following roll" : "This frame only") + review + lens + gate + output + scanTag
         }
         if session.stock.id == "neutral" { return "sRGB" + gate }
+        if session.stock.id == "natural" { return "Natural 2D" + gate }
         return session.stock.family + String(format: "  /  %.0f mm", session.edit.finish.gate_mm) + review + lens + gate + output + scanTag
     }
 
@@ -1575,6 +1577,23 @@ struct StockList: View {
                         if active { Image(systemName: "checkmark").font(.caption.bold()) }
                     }.foregroundStyle(active ? p.signal : p.ink).contentShape(Rectangle())
                 }.accessibilityIdentifier("neutral")
+                    .accessibilityAddTraits(active ? .isSelected : [])
+            }
+            if let index = stocks.firstIndex(where: { $0.id == "natural" }) {
+                let active = activeIndex == index
+                OpticalHairline()
+                Button { choose(index) } label: {
+                    HStack(spacing: 12) {
+                        thumbnail(stocks[index], size: CGSize(width: 72, height: 44), active: active, palette: p)
+                        OpticalCompactRebateBadge(chemistry: "NAT", speed: "2D", active: active)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Natural").font(.system(size: 15, weight: .medium))
+                            Text("2D chroma · open shadows").font(.caption.monospaced()).foregroundStyle(p.inkSecondary)
+                        }
+                        Spacer()
+                        if active { Image(systemName: "checkmark").font(.caption.bold()) }
+                    }.foregroundStyle(active ? p.signal : p.ink).contentShape(Rectangle())
+                }.accessibilityIdentifier("natural")
                     .accessibilityAddTraits(active ? .isSelected : [])
             }
         }.padding(20)

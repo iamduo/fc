@@ -149,6 +149,8 @@ def measure_frame_evidence(
         highlight_variant=cfg.highlight_variant,
         highlight_recovery=cfg.use_highlight_recovery and is_raw,
         bayer_chroma_clean_enabled=cfg.use_bayer_chroma_clean and is_raw,
+        raw_bradford=cfg.raw_bradford,
+        lens_shading_strength=cfg.lens_shading,
     )
     sc = scene_mod.analyze(ph.rgb, subject=cfg.subject)
     room = Darkroom(ph)

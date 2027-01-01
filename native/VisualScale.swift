@@ -13,7 +13,7 @@ enum Adjustment: String, CaseIterable {
     }
     func title(for edit: Edit) -> String {
         if self == .paper { return EditingStage.outputExposureTitle(edit.scanOutputID) }
-        if self == .film && edit.material == "neutral" { return "Exposure" }
+        if self == .film && edit.isDigital { return "Exposure" }
         return title
     }
 

@@ -549,7 +549,7 @@ private struct OpticalInstrumentRail: View {
                 VStack(alignment: .leading, spacing: compactHeight ? 8 : 11) {
                     OpticalSectionHeader(
                         title: "02 / EMULSION & OPTICS",
-                        detail: m.edit.material != "neutral" && m.edit.stock_variant == nil ? "STOCK LAB ↗" : ""
+                        detail: !m.edit.isDigital && m.edit.stock_variant == nil ? "STOCK LAB ↗" : ""
                     ) {
                         if !(m.waiting && !m.refining) && m.error.isEmpty {
                             m.inStockLab = true
@@ -632,7 +632,7 @@ private struct OpticalInstrumentRail: View {
                             ),
                             stockID: m.edit.stockID
                         )
-                    } else if m.edit.material != "neutral" {
+                    } else if !m.edit.isDigital {
                         OpticalFilterBayInline(
                             mounted: Binding(
                                 get: { m.edit.lens },

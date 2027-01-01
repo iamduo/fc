@@ -144,6 +144,10 @@ int pad_zoom_open_highlight(const char *path, int daylightGate, int highlightRec
 int pad_zoom_open_fidelity(const char *path, int daylightGate, int highlightRecovery, int bayerChromaClean, uint64_t cancelToken,
                            PadZoomRaw **out, int *width, int *height, double *anchor, double *sceneWB,
                            const double *curve, int curveCount, const char *highlightPack);
+int pad_zoom_open_color(const char *path, int daylightGate, int highlightRecovery, int bayerChromaClean,
+                        int rawBradford, float lensShading, uint64_t cancelToken,
+                        PadZoomRaw **out, int *width, int *height, double *anchor, double *sceneWB,
+                        const double *curve, int curveCount, const char *highlightPack);
 // Returns 1 on success, PAD_RAW_MEMORY for pressure, 0 otherwise. Close on failure.
 int pad_zoom_copy(const PadZoomRaw *raw, int x, int y, int w, int h, float *dst);
 void pad_zoom_close(PadZoomRaw *raw);
@@ -206,6 +210,11 @@ int pad_raw_timed_fidelity(const char *path, int previewEdge, int daylightGate, 
                            float **out, int *width, int *height,
                            int *nativeWidth, int *nativeHeight, double *anchor, double *sceneWB,
                            const double *curve, int curveCount, const char *highlightPack);
+int pad_raw_timed_color(const char *path, int previewEdge, int daylightGate, int highlightRecovery, int bayerChromaClean,
+                        int rawBradford, float lensShading,
+                        float **out, int *width, int *height,
+                        int *nativeWidth, int *nativeHeight, double *anchor, double *sceneWB,
+                        const double *curve, int curveCount, const char *highlightPack);
 int pad_raw_region(const char *path, int daylightGate, int cropX, int cropY, int cropW, int cropH,
                    uint64_t cancelToken, float **out, int *width, int *height,
                    int *nativeWidth, int *nativeHeight, double *anchor, double *sceneWB);
@@ -218,6 +227,12 @@ int pad_raw_region_fidelity(const char *path, int daylightGate, int highlightRec
                             uint64_t cancelToken, float **out, int *width, int *height,
                             int *nativeWidth, int *nativeHeight, double *anchor, double *sceneWB,
                             const double *curve, int curveCount);
+int pad_raw_region_color(const char *path, int daylightGate, int highlightRecovery, int bayerChromaClean,
+                         int rawBradford, float lensShading,
+                         int cropX, int cropY, int cropW, int cropH,
+                         uint64_t cancelToken, float **out, int *width, int *height,
+                         int *nativeWidth, int *nativeHeight, double *anchor, double *sceneWB,
+                         const double *curve, int curveCount);
 void pad_release(float *rgb);
 void pad_scale(const float *src, int w, int h, float *dst, int width, int height);
 void pad_frame_source_bounds(int srcW, int srcH, const double *crop4,

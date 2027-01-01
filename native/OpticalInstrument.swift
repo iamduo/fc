@@ -199,6 +199,7 @@ struct ArchivalRebateBadge: View {
         if lower.contains("double") || lower.contains("5222") { return ("D-96", "PAN", "5222") }
         if lower.contains("ortho") { return ("B&W", "ORTHO", "80") }
         if lower.contains("original") { return ("POS", "D50", "01") }
+        if lower.contains("natural") { return ("NAT", "D65", "2D") }
         if lower.contains("neutral") { return ("RAW", "D65", "00") }
         let digits = (stockName.isEmpty ? stockID : stockName).filter(\.isNumber)
         let iso = digits.isEmpty ? String((stockName.isEmpty ? stockID : stockName).prefix(3)).uppercased() : String(digits.prefix(4))

@@ -640,6 +640,7 @@ fun stockRebateMeta(stock: Stock?, palette: OpticalPalette = DarkroomPalette): S
     val name = stock.name.lowercase()
     val chemistry = when {
         id == "neutral" -> "RAW"
+        id == "natural" -> "NAT"
         stock.isBW -> "B&W"
         id.contains("kodachrome") || name.contains("kodachrome") -> "K-14"
         stock.slide -> "E-6"
@@ -650,6 +651,7 @@ fun stockRebateMeta(stock: Stock?, palette: OpticalPalette = DarkroomPalette): S
     }
     val illuminant = when {
         id == "neutral" -> "sRGB"
+        id == "natural" -> "D65"
         id == "ortho80" -> "ORTHO"
         stock.isBW -> "D50"
         stock.tungsten || id.contains("800t") || id.contains("500t") -> "3200K"
@@ -659,6 +661,7 @@ fun stockRebateMeta(stock: Stock?, palette: OpticalPalette = DarkroomPalette): S
     val speedRegex = Regex("""(\d{2,4}[tTdD]?)""")
     val speed = when {
         id == "neutral" -> "LIN"
+        id == "natural" -> "2D"
         id == "original" -> "ORIG"
         id == "doublex5222" -> "250"
         else -> speedRegex.find(stock.name)?.value?.uppercase()

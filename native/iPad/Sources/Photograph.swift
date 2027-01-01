@@ -325,6 +325,7 @@ extension Session {
         let neutral = frame.stocks.first { $0.id == "neutral" } ?? stock
         return printView(edit: Edit(crop: edit.crop, autoExposure: edit.autoExposure,
                                     rawExposure: edit.rawExposure, rawProfileVersion: edit.rawProfileVersion,
+                                    rawBradford: edit.rawBradford, lensShading: edit.lensShading,
                                     replayAnchor: edit.replayAnchor,
                                     assisted: false), stock: neutral)
     }

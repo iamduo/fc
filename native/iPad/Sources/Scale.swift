@@ -490,6 +490,33 @@ struct Precision: View {
                         if !Task.isCancelled { compensation = value }
                     }
             }.font(.footnote).foregroundStyle(p.ink)
+            OpticalHairline().padding(.vertical, 2)
+            HStack {
+                PanelHeading(title: "DNG Bradford color")
+                PanelSwitch(label: "DNG Bradford color", enabled: Binding(get: {
+                    session.edit.useRawBradford
+                }, set: { enabled in
+                    session.update { $0.rawBradford = enabled ? true : nil }
+                    session.preview(numeric == session.current ? nil : numeric)
+                }))
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text("Lens shading").font(.subheadline).foregroundStyle(p.ink)
+                    Spacer()
+                    Text("\(Int((session.edit.lensShadingStrength * 100).rounded()))%")
+                        .font(.system(.caption, design: .monospaced))
+                        .foregroundStyle(session.edit.lensShadingStrength > 1e-4 ? p.signal : p.inkSecondary)
+                }
+                Slider(value: Binding(
+                    get: { session.edit.lensShadingStrength },
+                    set: { val in
+                        let clamped = (max(0.0, min(1.0, val)) * 100).rounded() / 100
+                        session.update { $0.lensShading = clamped > 1e-4 ? clamped : nil }
+                    }
+                ), in: 0...1, step: 0.05)
+                .tint(p.signal)
+            }
         }
     }
 

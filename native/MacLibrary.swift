@@ -166,6 +166,7 @@ let stockGroups: [(String, [(String, String)])] = [
     ("Under Review", underReviewSubgroups.flatMap(\.1)),
     ("Baseline", [
         ("neutral", "Neutral"),
+        ("natural", "Natural"),
     ]),
 ]
 

@@ -25,12 +25,14 @@ data class MeterCacheKey(
     val locked: Map<Control, Double>,
     val devProcess: DevProcessMode? = null,
     val sceneLight: SceneLightPrior? = null,
+    val rawBradford: Boolean = false,
+    val lensShadingMilli: Int = 0,
 ) {
     companion object {
         fun from(frame: Frame, edit: Edit, catalog: Catalog): MeterCacheKey? {
             if (!edit.assisted) return null
             val stock = catalog.stocks.getOrNull(edit.index) ?: return null
-            if (stock.id == "neutral") return null
+            if (stock.isDigital) return null
             val isRaw = frame.isRaw(catalog)
             val daylightGate = isRaw && (edit.oneLight || stock.usesLabTiming)
             val autoExp = isRaw && edit.autoExposure
@@ -56,6 +58,8 @@ data class MeterCacheKey(
                 locked = locked,
                 devProcess = edit.devProcess,
                 sceneLight = edit.sceneLight,
+                rawBradford = isRaw && edit.rawBradford,
+                lensShadingMilli = if (isRaw) kotlin.math.round(edit.lensShading.coerceIn(0.0, 1.0) * 1000.0).toInt() else 0,
             )
         }
     }

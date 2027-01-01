@@ -233,7 +233,7 @@ def render(recipe, display, settled, checkpoint, cache=None, *, crop=None, targe
             return scan_render.render_full_frame(display, recipe, accelerated=True, checkpoint=checkpoint), 'cpu'
         from . import variants
         return variants.render(display.rgb, recipe, checkpoint=checkpoint), 'cpu'
-    if cfg.stock == 'neutral':
+    if cfg.stock in ('neutral', 'natural'):
         return recipe.full_frame(display, accelerated=True), 'cpu'
     device = metal.available()
     if not device and not settled and not variant:
@@ -256,7 +256,8 @@ def render(recipe, display, settled, checkpoint, cache=None, *, crop=None, targe
         sample = (flat[:3].tobytes(), flat[-3:].tobytes()) if flat.size >= 3 else ()
         source_key = (id(rgb), display.digest, display.anchor, cfg.raw_exposure, cfg.auto_exposure,
                       cfg.raw_profile_version, cfg.highlight_variant, cfg.use_highlight_recovery,
-                      cfg.use_bayer_chroma_clean, rgb.shape, display.info.get('decoder'), sample)
+                      cfg.use_bayer_chroma_clean, cfg.raw_bradford, cfg.lens_shading,
+                      rgb.shape, display.info.get('decoder'), sample)
         result = metal.checked_render(rgb, cfg, tables, checkpoint,
                                       source_key=source_key, crop=crop_box, out_size=out_size)
         if result is not None:
@@ -283,7 +284,7 @@ def detail(recipe, photo, x, y, width, height, checkpoint):
             return scan_render.render_native_crop(photo, recipe, x, y, width, height, checkpoint=checkpoint)
         from . import variants
         return variants.render(photo.rgb, recipe, (x, y, width, height), checkpoint)
-    if cfg.stock == 'neutral' or not metal.available():
+    if cfg.stock in ('neutral', 'natural') or not metal.available():
         return None
     if getattr(cfg, 'active_scan', None) is not None and cfg.active_scan.has_detail:
         return None
@@ -352,7 +353,8 @@ def detail(recipe, photo, x, y, width, height, checkpoint):
     tile = np.ascontiguousarray(photo.rgb[top:bottom, left:right], dtype=np.float32)
     source_key = (id(photo.rgb), photo.digest, photo.anchor, cfg.raw_exposure, cfg.auto_exposure,
                   cfg.raw_profile_version, cfg.highlight_variant, cfg.use_highlight_recovery,
-                  cfg.use_bayer_chroma_clean, photo.rgb.shape, left, top, right, bottom)
+                  cfg.use_bayer_chroma_clean, cfg.raw_bradford, cfg.lens_shading,
+                  photo.rgb.shape, left, top, right, bottom)
     return metal.checked_render(
         tile, cfg, exact_tables, checkpoint,
         source_key=source_key,

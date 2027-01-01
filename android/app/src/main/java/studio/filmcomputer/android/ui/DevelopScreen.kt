@@ -224,6 +224,8 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
         buildString {
             if (stock.id == "neutral") {
                 append("sRGB · LINEAR")
+            } else if (stock.id == "natural") {
+                append("NATURAL · 2D CHROMA")
             } else {
                 append(stock.family.uppercase())
                 append(" · ${edit.finish.gateMm.toInt()}MM")
@@ -646,7 +648,7 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("Lab Tech", fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = palette.ink)
                     OpticalMeterSwitch(
-                        checked = edit.assisted && stock.id != "neutral",
+                        checked = edit.assisted && !stock.isDigital,
                         onCheckedChange = { on -> vm.updateEdit(frame) { it.copy(assisted = on, frozen = null) } },
                     )
                 }
@@ -1188,7 +1190,7 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
                         )
 
                         // Inline physical machined optical filter bay (Color Bayonet vs B&W Wratten Contrast Glass)
-                        if (stock.id != "neutral") {
+                        if (!stock.isDigital) {
                             if (stock.isBW) {
                                 BWWrattenBayInline(
                                     mounted = edit.bwFilter,
@@ -1240,8 +1242,8 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
                                 horizontalArrangement = Arrangement.spacedBy(9.dp),
                             ) {
                                 OpticalMeterSwitch(
-                                    checked = edit.assisted && stock.id != "neutral",
-                                    enabled = stock.id != "neutral",
+                                    checked = edit.assisted && !stock.isDigital,
+                                    enabled = !stock.isDigital,
                                     onCheckedChange = { on -> vm.updateEdit(frame) { it.copy(assisted = on, frozen = null) } },
                                 )
                                 Text(
@@ -1263,7 +1265,7 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
                                     onClick = { sheet = ActiveSheet.LAB_TECH },
                                 )
                                 Text(
-                                    text = if (edit.assisted && stock.id != "neutral") "ACTIVE" else "OFF",
+                                    text = if (edit.assisted && !stock.isDigital) "ACTIVE" else "OFF",
                                     fontSize = 9.sp,
                                     fontFamily = FontFamily.Monospace,
                                     letterSpacing = 1.0.sp,
@@ -1493,6 +1495,8 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
             exifCompensation = exifCompensation,
             onSelectRawMode = { mode -> vm.updateEdit(activeFrame) { it.selectRawExposure(mode) } },
             onToggleAutoExposure = { on -> vm.updateEdit(activeFrame) { it.withAutoExposure(on) } },
+            onToggleRawBradford = { on -> vm.updateEdit(activeFrame) { it.copy(rawBradford = on) } },
+            onChangeLensShading = { v -> vm.updateEdit(activeFrame) { it.copy(lensShading = v) } },
             onApplyValue = { v ->
                 val b = axis.bounded(v, currentVal)
                 vm.stripCenters[axis] = axis.center(b)

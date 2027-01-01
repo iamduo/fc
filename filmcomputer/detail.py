@@ -6,7 +6,7 @@ in the original image coordinate system, independent of which detail is viewed.
 from dataclasses import replace
 import math
 import numpy as np
-from . import balance,bw_stocks,catalog,display_output,drum_scan,enlarger_burn,filters,halation,negative_fidelity,optical_lab,optics,material,slide_view,spectra
+from . import balance,bw_stocks,catalog,display_output,drum_scan,enlarger_burn,filters,halation,natural,negative_fidelity,optical_lab,optics,material,slide_view,spectra
 from .darkroom import Recipe
 
 def _margin(optic,pitch,finish,stock=None):
@@ -79,6 +79,8 @@ def native_crop(photo,recipe:Recipe,x,y,width,height):
             res=res @ display_output.P3_FROM_SRGB.T
             res=display_output.gamut_p3_edr(res,1.0) if out_space!='display_p3' else display_output.gamut_p3(res)
         return res
+    if film=='natural':
+        return natural.render(a[y:y+height,x:x+width],ctl,profile='natural_standard',output_space=out_space)
     is_bw = (cfg.material == 'bw')
     has_burn=bool(cfg.enlarger_burn is not None and cfg.enlarger_burn.is_active)
     if not is_bw and not spatial and not cfg.virtual and not cfg.extra_filter and not cfg.lightbox and dev_mode is None and light_mode is None and out_space is None and not has_burn and not drum_scan.is_drum_scan(paper_code):

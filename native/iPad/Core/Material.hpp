@@ -1,6 +1,7 @@
 #pragma once
 #include "Bridge.h"
 #include "ThreadPool.hpp"
+#include "../../../filmcomputer/NaturalColor.hpp"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -73,6 +74,8 @@ struct Optics {
 };
 struct Material {
     int paper,slide,grid,neutral,hasOneLight = 0,hasSpectralHalation = 0,isScanner = 0;
+    vector<float> naturalLut;
+    fc::natural::Params naturalParams{};
     int hasFidelity = 0, useAsymDir = 0, useTwoPopGrain = 0;
     int acutanceMode = 0, lensGlass = 0, devProcess = 0, sceneLight = 0;
     int outputSpace = 0;
@@ -378,6 +381,17 @@ struct Material {
         if (grid!=33 && grid!=49 && grid!=81) throw runtime_error("Material grid");
         r.read(neutralBias); r.read(screen); r.read(displayY); r.read(recY);
         copy_n(screen, 3, baseScreen);
+        if (neutral == 2) {
+            r.read(naturalLut, fc::natural::kLutFloats);
+            float np[9]{};
+            r.read(np);
+            naturalParams.cbMin = np[0]; naturalParams.cbMax = np[1];
+            naturalParams.crMin = np[2]; naturalParams.crMax = np[3];
+            naturalParams.desatLimit = np[4]; naturalParams.desatStrength = np[5];
+            naturalParams.midContrast = np[6]; naturalParams.diffuseWhite = np[7];
+            naturalParams.hiPerChMix = np[8];
+            return;
+        }
         if (neutral) return;
         r.read(offsets); r.read(strength); baseStrength = strength; r.read(correction); r.read(view);
         film.load(r);
@@ -1310,7 +1324,16 @@ struct Material {
     }
     V forward(V a,Knobs x,const Spectrum &light) const {
         V rgb{};
-        if (neutral) {
+        if (neutral == 2) {
+            double gained[3];
+            for (int c = 0; c < 3; c++)
+                gained[c] = a[c] * exp2(x[0] + bias(neutralBias[c], x));
+            auto rec = fc::natural::evalRec2020(gained, naturalLut.empty() ? nullptr : naturalLut.data(),
+                                                naturalParams, outputSpace >= 2);
+            for (int c = 0; c < 3; c++)
+                for (int i = 0; i < 3; i++)
+                    rgb[i] += rec[c] * screen[c][i];
+        } else if (neutral) {
             double y=0;
             for (int c=0;c<3;c++) {
                 double v=a[c]*exp2(x[0]+bias(neutralBias[c],x));

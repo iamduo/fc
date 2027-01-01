@@ -184,6 +184,8 @@ class LibraryStore internal constructor(filesDir: File) {
                 o.optInt("rawProfileVersion", RAWExposure.CURRENT_PROFILE_VERSION)
                     .coerceIn(1, RAWExposure.CURRENT_PROFILE_VERSION)
             } else RAWExposure.CURRENT_PROFILE_VERSION,
+            rawBradford = o.optBoolean("rawBradford", false),
+            lensShading = o.optDouble("lensShading", 0.0).takeIf { it.isFinite() }?.coerceIn(0.0, 1.0) ?: 0.0,
             recipeAnchor = o.optDouble("recipeAnchor").takeIf { it in -8.0..8.0 },
             paper = if (!o.has("paper") || o.isNull("paper")) null else o.getString("paper"),
             slideView = if (o.optString("slideView") == "lightbox") "lightbox" else "lab_scan",
@@ -254,6 +256,8 @@ class LibraryStore internal constructor(filesDir: File) {
         put("autoExposure", edit.autoExposure)
         put("rawExposure", edit.rawExposure.wire)
         put("rawProfileVersion", edit.rawProfileVersion)
+        if (edit.rawBradford) put("rawBradford", true)
+        if (edit.lensShading > 1e-4) put("lensShading", kotlin.math.round(edit.lensShading * 1000.0) / 1000.0)
         edit.recipeAnchor?.let { put("recipeAnchor", it) }
         edit.paper?.let { put("paper", it) }
         if (edit.slideView == "lightbox") put("slideView", edit.slideView)

@@ -245,6 +245,53 @@ double previewGrain(float *output,int w,int h,const Optics &o,double pitch,uint3
     return gain;
 }
 
+static void renderNaturalCPU(const Material &m, int n, const Pixel *in, Pixel *out,
+                             const float gain[3], const float screen[9]) {
+    const float *lut = m.naturalLut.empty() ? nullptr : m.naturalLut.data();
+    const auto &np = m.naturalParams;
+    const bool hdr = m.outputSpace >= 2;
+    const double edrMax = m.edrHeadroom;
+    const double lw0 = m.outputSpace >= 1 ? 0.2289745641 : 0.2126390059;
+    const double lw1 = m.outputSpace >= 1 ? 0.6917385218 : 0.7151686788;
+    const double lw2 = m.outputSpace >= 1 ? 0.0792869141 : 0.0721923154;
+    pad::parallelFor(n, 16384, [&](int lo, int hi) {
+        for (int i = lo; i < hi; ++i) {
+            double g[3] = {
+                double(max(in[i].r, 0.f)) * double(gain[0]),
+                double(max(in[i].g, 0.f)) * double(gain[1]),
+                double(max(in[i].b, 0.f)) * double(gain[2]),
+            };
+            auto rec = fc::natural::evalRec2020(g, lut, np, hdr);
+            double r = rec[0]*screen[0] + rec[1]*screen[3] + rec[2]*screen[6];
+            double gr = rec[0]*screen[1] + rec[1]*screen[4] + rec[2]*screen[7];
+            double b = rec[0]*screen[2] + rec[1]*screen[5] + rec[2]*screen[8];
+            if (hdr) {
+                double y = max(r*lw0 + gr*lw1 + b*lw2, 0.0);
+                double mn = min({r, gr, b});
+                if (mn < 0.0) {
+                    double sc = y / max(y - mn, 1e-12);
+                    r = y + (r - y) * sc; gr = y + (gr - y) * sc; b = y + (b - y) * sc;
+                }
+                out[i].r = float(clamp(r, 0.0, edrMax));
+                out[i].g = float(clamp(gr, 0.0, edrMax));
+                out[i].b = float(clamp(b, 0.0, edrMax));
+            } else {
+                double y = clamp(r*lw0 + gr*lw1 + b*lw2, 0.0, 1.0);
+                double mx = max({r, gr, b}), mn = min({r, gr, b});
+                double edge = max((mx - y) / max(1.0 - y, 1e-12), (y - mn) / max(y, 1e-12));
+                if (edge > 0.85) {
+                    double e = edge - 0.85;
+                    double sc = (0.85 + 0.15 * e / (0.15 + e)) / edge;
+                    r = y + (r - y) * sc; gr = y + (gr - y) * sc; b = y + (b - y) * sc;
+                }
+                out[i].r = float(clamp(r, 0.0, 1.0));
+                out[i].g = float(clamp(gr, 0.0, 1.0));
+                out[i].b = float(clamp(b, 0.0, 1.0));
+            }
+        }
+    });
+}
+
 static void render(Material &m,const Pixel *in,Pixel *out,int w,int h,Knobs x,
                    double grain,double halation,double diffusion,double gate,uint32_t seed,int filter,double scale) {
     int n=w*h;
@@ -254,7 +301,8 @@ static void render(Material &m,const Pixel *in,Pixel *out,int w,int h,Knobs x,
             gain[i]=exp2(x[0]+m.bias(m.neutralBias[i],x));
             for (int j=0;j<3;j++) screen[3*i+j]=m.screen[i][j];
         }
-        fc_neutral(n,in,out,gain,screen);
+        if (m.neutral == 2) renderNaturalCPU(m, n, in, out, gain, screen);
+        else fc_neutral(n,in,out,gain,screen);
         return;
     }
     const Optics &o=m.optic;
@@ -874,8 +922,13 @@ struct CpuPreview {
                 gain[i] = float(exp2(x[0] + m.bias(m.neutralBias[i], x)));
                 for (int j = 0; j < 3; ++j) screen[3 * i + j] = float(m.screen[i][j]);
             }
-            poolNeutral(n, reinterpret_cast<const Pixel *>(source.data()),
-                        reinterpret_cast<Pixel *>(outRgb), gain, screen);
+            if (m.neutral == 2) {
+                renderNaturalCPU(m, n, reinterpret_cast<const Pixel *>(source.data()),
+                                 reinterpret_cast<Pixel *>(outRgb), gain, screen);
+            } else {
+                poolNeutral(n, reinterpret_cast<const Pixel *>(source.data()),
+                            reinterpret_cast<Pixel *>(outRgb), gain, screen);
+            }
             return;
         }
 

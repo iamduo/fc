@@ -115,6 +115,7 @@ struct Stock: Decodable, Identifiable {
     }
     var paper: Bool { family == "Negative" }
     var isBW: Bool { family == "B&W" }
+    var isDigital: Bool { id == "neutral" || id == "natural" }
     var hasPaper: Bool { paper || isBW }
     var slide: Bool { family == "Reversal" }
     var instant: Bool { family == "Instant" }
@@ -171,6 +172,8 @@ struct Catalog: Decodable {
     let displayOutputModel: String?
     let enlargerBurnModel: String?
     let bwModel: String?
+    let naturalModel: String?
+    let rawColorModel: String?
     let balanceModel: String
     let paperModels: [String: String]
     let inputVersion, transform: String
@@ -288,6 +291,8 @@ struct Edit: Codable, Hashable {
     var autoExposure: Bool? = false
     var rawExposure: RAWExposure? = .camera
     var rawProfileVersion: Int? = RAWExposure.currentProfileVersion
+    var rawBradford: Bool? = nil
+    var lensShading: Double? = nil
     var replayAnchor: Double?
     var paper: String?
     // A saved slide without a viewer uses the original base-normalized output.
@@ -340,10 +345,12 @@ struct Edit: Codable, Hashable {
     var useAsymmetricDir: Bool { fidelityEligible && asymmetricDir == true }
     var useTwoPopGrain: Bool { fidelityEligible && twoPopGrain == true }
     var useBayerChromaClean: Bool { fidelityEligible && bayerChromaClean == true }
-    var useChemicalAcutance: Bool { parentStock.id != "neutral" && chemicalAcutance == true }
-    var activeLensGlass: LensGlassMode? { parentStock.id != "neutral" ? lensGlass : nil }
-    var activeDevProcess: DevProcessMode? { parentStock.id != "neutral" ? devProcess : nil }
-    var activeSceneLight: SceneLightPrior? { parentStock.id != "neutral" ? sceneLight : nil }
+    var useRawBradford: Bool { rawBradford == true }
+    var lensShadingStrength: Double { max(0.0, min(1.0, lensShading ?? 0.0)) }
+    var useChemicalAcutance: Bool { !parentStock.isDigital && chemicalAcutance == true }
+    var activeLensGlass: LensGlassMode? { !parentStock.isDigital ? lensGlass : nil }
+    var activeDevProcess: DevProcessMode? { !parentStock.isDigital ? devProcess : nil }
+    var activeSceneLight: SceneLightPrior? { !parentStock.isDigital ? sceneLight : nil }
     var activeOutputSpace: OutputColorSpace? { parentStock.id != "neutral" ? outputSpace : nil }
     var activeEnlargerBurn: EnlargerBurn? {
         guard parentStock.hasPaper, let b = enlargerBurn, b.isActive else { return nil }
@@ -588,7 +595,7 @@ extension Edit {
     enum CodingKeys: String, CodingKey {
         case crop, geometry, intent, subject, finish, filter, lens_filter
         case areaGrain, wideTIFF, finishScale, oneLight, autoExposure
-        case rawExposure, rawProfileVersion, replayAnchor, paper, slideView
+        case rawExposure, rawProfileVersion, rawBradford, lensShading, replayAnchor, paper, slideView
         case otherFamilyAssist, stockGrain, stockVariant, highlightRecovery
         case asymmetricDir, twoPopGrain, bayerChromaClean, virtual, frozen
         case chemicalAcutance, lensGlass, devProcess, sceneLight
@@ -613,6 +620,8 @@ extension Edit {
         autoExposure = try c.decodeIfPresent(Bool.self, forKey: .autoExposure)
         rawExposure = try c.decodeIfPresent(RAWExposure.self, forKey: .rawExposure)
         rawProfileVersion = try c.decodeIfPresent(Int.self, forKey: .rawProfileVersion)
+        rawBradford = try c.decodeIfPresent(Bool.self, forKey: .rawBradford)
+        lensShading = try c.decodeIfPresent(Double.self, forKey: .lensShading)
         replayAnchor = try c.decodeIfPresent(Double.self, forKey: .replayAnchor)
         paper = try c.decodeIfPresent(String.self, forKey: .paper)
         slideView = try c.decodeIfPresent(String.self, forKey: .slideView)
@@ -661,6 +670,8 @@ extension Edit {
         try c.encodeIfPresent(autoExposure, forKey: .autoExposure)
         try c.encodeIfPresent(rawExposure, forKey: .rawExposure)
         try c.encodeIfPresent(rawProfileVersion, forKey: .rawProfileVersion)
+        try c.encodeIfPresent(rawBradford == true ? true : nil, forKey: .rawBradford)
+        try c.encodeIfPresent(lensShadingStrength > 1e-4 ? (lensShadingStrength * 1000).rounded() / 1000 : nil, forKey: .lensShading)
         try c.encodeIfPresent(replayAnchor, forKey: .replayAnchor)
         try c.encodeIfPresent(paper, forKey: .paper)
         try c.encodeIfPresent(slideView, forKey: .slideView)
@@ -741,7 +752,7 @@ extension Edit {
         return stock.hasPaper ? [.exposure] : stock.controls
     }
     func title(for control: Control) -> String {
-        if control == .exposure && stock.id == "neutral" { return "Exposure" }
+        if control == .exposure && stock.isDigital { return "Exposure" }
         return control == .paper ? EditingStage.outputExposureTitle(edit.scanOutputID) : control.name
     }
     func selectStage(_ stage: EditingStage) {
@@ -918,7 +929,9 @@ extension Edit {
             }
         }
         let anchorChanged = copy.autoExposure == true
-            ? (edit.daylightGate != copy.daylightGate || edit.useHighlightRecovery != copy.useHighlightRecovery)
+            ? (edit.daylightGate != copy.daylightGate || edit.useHighlightRecovery != copy.useHighlightRecovery
+               || edit.useRawBradford != copy.useRawBradford
+               || abs(edit.lensShadingStrength - copy.lensShadingStrength) > 1e-4)
             : edit.rawExposure != copy.rawExposure || edit.cameraExposure(frame) != copy.cameraExposure(frame)
         if !replay && (edit.autoExposure != copy.autoExposure || anchorChanged) {
             copy.replayAnchor = nil

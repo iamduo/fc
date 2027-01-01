@@ -305,6 +305,8 @@ class DarkroomEngine(
         val hasCameraCurve: Boolean = false,
         val highlightRecovery: Boolean = false,
         val bayerChromaClean: Boolean = false,
+        val rawBradford: Boolean = false,
+        val lensShadingMilli: Int = 0,
     ) {
         // A null anchor requests a fresh meter. Separate Camera Exposure curves
         // from Linear RAW even when both use a zero scalar anchor.
@@ -312,7 +314,9 @@ class DarkroomEngine(
             (anchor?.let { "-ev${java.lang.Double.doubleToLongBits(it).toULong().toString(16)}" } ?: "") +
             (if (hasCameraCurve) "-p${RAWExposure.CURRENT_PROFILE_VERSION}" else "") +
             (if (highlightRecovery) "-hr" else "") +
-            (if (bayerChromaClean) "-bcc" else "")
+            (if (bayerChromaClean) "-bcc" else "") +
+            (if (rawBradford) "-br" else "") +
+            (if (lensShadingMilli > 0) "-ls$lensShadingMilli" else "")
     }
 
     private val interactiveLane = StockLane(maxBase = 6, maxTimed = 6)
@@ -454,10 +458,10 @@ class DarkroomEngine(
     // and metering see a clean stock instance.
     private fun <T> withStockOptions(stock: Stock, edit: Edit, ptr: Long, block: (Long) -> T): T {
         val fcpPath = materials.stockFile(stock).absolutePath
-        val acut = if (stock.id != "neutral" && edit.chemicalAcutance) 1 else 0
-        val glass = if (stock.id != "neutral") (edit.lensGlass?.rawInt ?: 0) else 0
-        val dev = if (stock.id != "neutral") (edit.devProcess?.rawInt ?: 0) else 0
-        val light = if (stock.id != "neutral") (edit.sceneLight?.rawInt ?: 0) else 0
+        val acut = if (!stock.isDigital && edit.chemicalAcutance) 1 else 0
+        val glass = if (!stock.isDigital) (edit.lensGlass?.rawInt ?: 0) else 0
+        val dev = if (!stock.isDigital) (edit.devProcess?.rawInt ?: 0) else 0
+        val light = if (!stock.isDigital) (edit.sceneLight?.rawInt ?: 0) else 0
         val outSpace = if (stock.id != "neutral") (edit.outputSpace?.rawInt ?: 0) else 0
         val lightboxMat = if (stock.slide && edit.slideView == "lightbox") {
             val matrix = checkNotNull(stock.lightboxMatrix?.takeIf { it.size == 9 }) { "Missing lightbox calibration." }
@@ -465,7 +469,7 @@ class DarkroomEngine(
         } else null
         val burn = edit.activeEnlargerBurn(stock)?.params10()
 
-        if (stock.id != "neutral") {
+        if (!stock.isDigital) {
             NativeEngine.nativeSetOpticalLab(ptr, fcpPath, acut, glass, dev, light)
             NativeEngine.nativeSetOutputSpace(ptr, outSpace, lightboxMat)
             NativeEngine.nativeSetEnlargerBurn(ptr, burn)
@@ -476,11 +480,13 @@ class DarkroomEngine(
                     edit.bwSplitSoft ?: 0.0, edit.bwSplitHard ?: 0.0,
                 )
             }
+        } else if (stock.id == "natural") {
+            NativeEngine.nativeSetOutputSpace(ptr, outSpace, null)
         }
         return try {
             block(ptr)
         } finally {
-            if (stock.id != "neutral") {
+            if (!stock.isDigital) {
                 if (acut != 0 || glass != 0 || dev != 0 || light != 0) {
                     NativeEngine.nativeSetOpticalLab(ptr, fcpPath, 0, 0, 0, 0)
                 }
@@ -493,6 +499,8 @@ class DarkroomEngine(
                 if (stock.isBW && (abs(edit.effectiveBWGrade() - 2.0) > 1e-4 || edit.bwTone != null || edit.isBWSplitGrade(stock))) {
                     NativeEngine.nativeSetBWPaperSplit(ptr, 2.0, 0, 0, 0.0, 0.0)
                 }
+            } else if (stock.id == "natural" && outSpace != 0) {
+                NativeEngine.nativeSetOutputSpace(ptr, 0, null)
             }
         }
     }
@@ -570,7 +578,7 @@ class DarkroomEngine(
                 val tint = if (stock.isBW) 0.0 else edit.offset(Control.TINT)
                 val filterIdx = when {
                     stock.isBW -> edit.bwFilter?.filterSlot ?: 0
-                    stock.id != "neutral" && edit.lens != null ->
+                    !stock.isDigital && edit.lens != null ->
                         catalog.lenses.indexOf(edit.lens).let { if (it >= 0) it + 1 else 0 }
                     else -> 0
                 }
@@ -693,6 +701,7 @@ class DarkroomEngine(
             val handle = NativeEngine.nativeDecodeRaw(
                 workFile.absolutePath, workingMaxEdge, 0,
                 if (useHR) 1 else 0, if (useBCC) 1 else 0,
+                0, 0f,
                 profile.anchor, curveArr, meta, wb,
             )
             if (handle == 0L) {
@@ -839,12 +848,15 @@ class DarkroomEngine(
         val daylightGate = needsDaylightGate(f, edit)
         val useHR = isRaw && stock != null && edit.useHighlightRecovery(stock)
         val useBCC = isRaw && stock != null && edit.useBayerChromaClean(stock)
+        val useRB = isRaw && edit.rawBradford
+        val lsMilli = if (isRaw) kotlin.math.round(edit.lensShading.coerceIn(0.0, 1.0) * 1000.0).toInt() else 0
         val camExp = edit.cameraExposure(f, catalog)
         val curveArr = camExp.curve?.toDoubleArray()
         val targetAnchor = if (isRaw) edit.inputAnchor(f, catalog) else null
         val key = WorkingKey(
             f.id, daylightGate, targetAnchor, hasCameraCurve = curveArr != null,
             highlightRecovery = useHR, bayerChromaClean = useBCC,
+            rawBradford = useRB, lensShadingMilli = lsMilli,
         )
         synchronized(workingCache) {
             workingCache[key]?.let { if (!it.raster.isClosed) return@withContext it }
@@ -892,6 +904,7 @@ class DarkroomEngine(
                     val handle = NativeEngine.nativeDecodeRaw(
                         file.absolutePath, workingMaxEdge, if (daylightGate) 1 else 0,
                         if (useHR) 1 else 0, if (useBCC) 1 else 0,
+                        if (useRB) 1 else 0, lsMilli / 1000f,
                         targetAnchor ?: Double.NaN, curveArr, meta, wb,
                     )
                     if (handle == 0L) throw IllegalStateException(NativeEngine.nativeRawError(meta[0].toInt()))
@@ -1065,7 +1078,7 @@ class DarkroomEngine(
         edit.frozen?.let { return@withContext it }
         if (!edit.assisted) return@withContext Decision()
         val stock = catalog.stocks.getOrElse(edit.index) { return@withContext Decision() }
-        if (stock.id == "neutral") return@withContext Decision(reason = "Neutral baseline.")
+        if (stock.isDigital) return@withContext Decision(reason = if (stock.id == "natural") "Natural baseline." else "Neutral baseline.")
 
         val f = ensureCameraProfile(frame)
         val meterKey = MeterCacheKey.from(f, edit, catalog)
@@ -1078,6 +1091,8 @@ class DarkroomEngine(
             hasCameraCurve = edit.cameraExposure(f, catalog).curve != null,
             highlightRecovery = f.isRaw(catalog) && edit.useHighlightRecovery(stock),
             bayerChromaClean = f.isRaw(catalog) && edit.useBayerChromaClean(stock),
+            rawBradford = f.isRaw(catalog) && edit.rawBradford,
+            lensShadingMilli = if (f.isRaw(catalog)) kotlin.math.round(edit.lensShading.coerceIn(0.0, 1.0) * 1000.0).toInt() else 0,
         ).name
         val decision = meterRaster(wn.raster, f.isRaw(catalog), stock, edit, wn.sceneWB, cacheFrameId = faceKey)
         if (meterKey != null) {
@@ -1116,7 +1131,7 @@ class DarkroomEngine(
         )
         val filter = when {
             stock.isBW -> edit.bwFilter?.filterSlot ?: 0
-            stock.id != "neutral" && edit.lens != null ->
+            !stock.isDigital && edit.lens != null ->
                 catalog.lenses.indexOf(edit.lens).let { if (it >= 0) it + 1 else 0 }
             else -> 0
         }
@@ -1370,6 +1385,7 @@ class DarkroomEngine(
                 val raw = NativeEngine.nativeDecodeRawRegion(
                     file.absolutePath, if (needsDaylightGate(f, edit)) 1 else 0,
                     if (useHR) 1 else 0, if (useBCC) 1 else 0,
+                    if (edit.rawBradford) 1 else 0, edit.lensShading.coerceIn(0.0, 1.0).toFloat(),
                     region.x, region.y, region.w, region.h, 0L, wn.anchor, curveArr, meta, DoubleArray(3),
                 )
                 if (raw == 0L) throw IllegalStateException(NativeEngine.nativeRawError(meta[0].toInt()))
@@ -1473,7 +1489,8 @@ class DarkroomEngine(
             else -> ""
         }
         val camExp = edit.cameraExposure(f, catalog)
-        val exposureKey = "${edit.autoExposure}|${edit.rawExposure.wire}|${edit.rawProfileVersion}|${edit.inputAnchor(f, catalog)}|${camExp.curve != null}"
+        val lsMilli = kotlin.math.round(edit.lensShading.coerceIn(0.0, 1.0) * 1000.0).toInt()
+        val exposureKey = "${edit.autoExposure}|${edit.rawExposure.wire}|${edit.rawProfileVersion}|${edit.rawBradford}|$lsMilli|${edit.inputAnchor(f, catalog)}|${camExp.curve != null}"
         val fidelityKey = "${edit.useAsymmetricDir(stock)}|${edit.useTwoPopGrain(stock)}|${edit.useHighlightRecovery(stock)}|${edit.useBayerChromaClean(stock)}"
         val key = sha256Hex("${f.id}|${stock.id}|${edit.paper}|${edit.lens?.code}|${edit.crop}|${edit.manual}|${edit.oneLight}|$exposureKey|$fidelityKey$outputKey").take(20)
         val file = File(thumbCacheDir, "$key.jpg")
@@ -1698,6 +1715,7 @@ class DarkroomEngine(
                         sourceFile.absolutePath, 0, if (dg) 1 else 0,
                         if (edit.useHighlightRecovery(stock)) 1 else 0,
                         if (edit.useBayerChromaClean(stock)) 1 else 0,
+                        if (edit.rawBradford) 1 else 0, edit.lensShading.coerceIn(0.0, 1.0).toFloat(),
                         targetAnchor ?: Double.NaN, camExp.curve?.toDoubleArray(), meta, wb,
                     )
                     if (handle == 0L) throw IllegalStateException(NativeEngine.nativeRawError(meta[0].toInt()))
@@ -1852,6 +1870,7 @@ class DarkroomEngine(
                 sourceFile.absolutePath, 0, if (dg) 1 else 0,
                 if (effectiveEdit.useHighlightRecovery(stock)) 1 else 0,
                 if (effectiveEdit.useBayerChromaClean(stock)) 1 else 0,
+                if (effectiveEdit.rawBradford) 1 else 0, effectiveEdit.lensShading.coerceIn(0.0, 1.0).toFloat(),
                 targetAnchor, curveArr, meta, wb,
             )
             if (handle == 0L) throw IllegalStateException(NativeEngine.nativeRawError(meta[0].toInt()))
@@ -1886,7 +1905,7 @@ class DarkroomEngine(
                 manual = effectiveEdit.captureOffsets(shotEv, isRaw),
             )
 
-            decision = if (!finalEdit.assisted || stock.id == "neutral") {
+            decision = if (!finalEdit.assisted || stock.isDigital) {
                 Decision()
             } else {
                 val meterInput = downscaleIfNeeded(nativeRaster, 1440)

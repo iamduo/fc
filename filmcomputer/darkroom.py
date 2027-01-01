@@ -8,7 +8,7 @@ from pathlib import Path
 import tempfile
 import os
 import numpy as np
-from . import balance, bayer_chroma_clean, bw_stocks, camera_exposure, catalog, display_output, drum_scan, enlarger_burn, framing, material, filters, negative_fidelity, optical_lab, papers, partial_highlight, slide_view
+from . import balance, bayer_chroma_clean, bw_stocks, camera_exposure, catalog, display_output, drum_scan, enlarger_burn, framing, material, filters, natural, negative_fidelity, optical_lab, papers, partial_highlight, raw_color, slide_view
 from .types import MATERIALS, FAMILIES, NEGATIVES, SLIDES, INSTANTS, INTENTS, FIELDS, Controls
 from .photo import load, resize, write_image, INPUT_VERSION, Photo, sha256
 from .scene import analyze
@@ -109,6 +109,8 @@ class Settings:
     bw_tone: str | None=None
     bw_split_soft: float | None=None
     bw_split_hard: float | None=None
+    raw_bradford: bool=False
+    lens_shading: float=0.0
 
     @property
     def active_scan(self):
@@ -127,7 +129,7 @@ class Settings:
 
     @property
     def active_filter(self):
-        if self.material == 'neutral':
+        if self.material in ('neutral', 'natural'):
             return None
         return '81C' if self.filter_81c else self.lens_filter
 
@@ -172,7 +174,7 @@ class Settings:
 
     @property
     def use_optical_lab(self):
-        return (self.stock != 'neutral' and optical_lab.is_active(
+        return (self.stock not in ('neutral', 'natural') and optical_lab.is_active(
             chemical_acutance=self.chemical_acutance,
             lens_glass=self.lens_glass,
             dev_process=self.dev_process,
@@ -211,11 +213,11 @@ class Settings:
 
     @property
     def use_area_grain(self):
-        return (self.area_grain or self.use_stock_grain or catalog.is_custom(self.stock)) and self.stock!='neutral'
+        return (self.area_grain or self.use_stock_grain or catalog.is_custom(self.stock)) and self.stock not in ('neutral', 'natural')
 
     @property
     def use_stock_grain(self):
-        return self.stock_grain and self.stock!='neutral' and self.virtual is None and not catalog.is_custom(self.stock)
+        return self.stock_grain and self.stock not in ('neutral', 'natural') and self.virtual is None and not catalog.is_custom(self.stock)
 
     @property
     def grain_renderer(self):
@@ -244,6 +246,8 @@ class Settings:
     def base_implementation(self):
         if self.material == 'bw':
             return bw_stocks.fingerprint(self.stock, accelerated=True)
+        if self.material == 'natural':
+            return natural.fingerprint('natural_standard')
         if self.stock_variant:
             from . import variants
             return variants.accelerated_hash(self.stock_variant)
@@ -271,6 +275,8 @@ class Settings:
     def base_renderer(self):
         if self.material == 'bw':
             return bw_stocks.fingerprint(self.stock, accelerated=False)
+        if self.material == 'natural':
+            return natural.fingerprint('natural_standard')
         if self.stock_variant:
             from . import variants
             return variants.resolve(self.stock_variant)[1]
@@ -331,8 +337,11 @@ class Settings:
         return self.material=='reversal' and (self.filter_81c or self.lens_filter is not None)
 
     def __post_init__(self):
-        _check(self.material in (*FAMILIES, 'bw') and self.intent in INTENTS,'Unknown film or intent')
+        _check(self.material in (*FAMILIES, 'bw', 'natural') and self.intent in INTENTS,'Unknown film or intent')
         _check(self.slide_stock in SLIDES and self.negative_stock in NEGATIVES and self.instant_stock in INSTANTS and self.bw_stock in bw_stocks.BW_CODES and type(self.filter_81c) is bool,'Invalid stock or filter')
+        _check(type(self.raw_bradford) is bool, 'RAW DNG Bradford must be on or off')
+        _check(type(self.lens_shading) in (int, float) and 0.0 <= float(self.lens_shading) <= 1.0, 'Lens shading must be between 0 and 1')
+        object.__setattr__(self, 'lens_shading', float(self.lens_shading))
         _check(self.lens_filter is None or (not self.filter_81c and self.lens_filter in filters.CODES[1:]),
                'Unknown or conflicting lens filter')
         _check(self.paper is None or catalog.valid_paper_code(self.paper), 'Unknown print paper')
@@ -446,6 +455,10 @@ class Recipe:
             return False
         if bayer_chroma_clean.supports_stock(cfg.stock) and bool(info.get('bayer_chroma_clean')) != cfg.use_bayer_chroma_clean:
             return False
+        if bool(info.get('raw_bradford', False)) != bool(cfg.raw_bradford):
+            return False
+        if abs(float(info.get('lens_shading', 0.0)) - float(cfg.lens_shading)) > 1e-4:
+            return False
         camera = cfg.raw_exposure == 'camera' and not cfg.auto_exposure
         decoded = info.get('raw_exposure') == 'camera' and not info.get('auto_exposure')
         return camera == decoded and (not camera or cfg.raw_profile_version == info['raw_profile_version'])
@@ -478,6 +491,8 @@ class Recipe:
         if self.settings.bw_tone is None: settings.pop('bw_tone', None)
         if self.settings.bw_split_soft is None: settings.pop('bw_split_soft', None)
         if self.settings.bw_split_hard is None: settings.pop('bw_split_hard', None)
+        if not self.settings.raw_bradford: settings.pop('raw_bradford', None)
+        if self.settings.lens_shading <= 0.0: settings.pop('lens_shading', None)
         if self.settings.crop is None:settings.pop('crop')
         if self.settings.geometry is None:settings.pop('geometry')
         if not self.settings.stock_grain:settings.pop('stock_grain')
@@ -552,6 +567,8 @@ class Recipe:
             from . import scan_render
             return scan_render.render_full_frame(photo,self,edge,accelerated=accelerated)
         rgb=photo.rgb if edge is None else resize(photo.rgb,edge)
+        if self.settings.material == 'natural':
+            return natural.render(rgb, self.final, profile='natural_standard', output_space=self.settings.output_space)
         if self.settings.independent_variant:
             from . import variants
             return variants.render(rgb,self)
@@ -605,9 +622,12 @@ class Darkroom:
             automatic=bool(info.get('auto_exposure', self.photo.anchor or settings.auto_exposure))
             hr=bool(info.get('highlight_recovery', False)) if partial_highlight.supports_stock(settings.stock) else settings.highlight_recovery
             bcc=bool(info.get('bayer_chroma_clean', False)) if bayer_chroma_clean.supports_stock(settings.stock) else settings.bayer_chroma_clean
+            rb=bool(info.get('raw_bradford', False))
+            ls=float(info.get('lens_shading', 0.0))
             settings=replace(settings,raw_exposure=info.get('raw_exposure',settings.raw_exposure),
                              raw_profile_version=info.get('raw_profile_version',settings.raw_profile_version),
-                             auto_exposure=automatic,highlight_recovery=hr,bayer_chroma_clean=bcc)
+                             auto_exposure=automatic,highlight_recovery=hr,bayer_chroma_clean=bcc,
+                             raw_bradford=rb,lens_shading=ls)
         # Meter the selected stock before any intentional lens filter.
         # Keep the identical recommendation across a filter A/B.
         if settings.one_light and self.photo.info.get('latitude')!='raw':
@@ -626,7 +646,7 @@ class Darkroom:
             wb=balance.canonical_wb(self.photo.info['scene_wb'])
         locks=tuple((k,v) for k,v in settings.active_manual.as_dict().items() if k in settings.locks)
         delta=Controls()
-        if settings.assist:
+        if settings.assist and settings.material != 'natural':
             rec=self._meter(settings.subject,name,settings.intent,locks,settings.one_light,wb,settings.active_paper,settings.use_asymmetric_dir)
             decision=rec.as_dict()
             delta=rec.delta
@@ -671,14 +691,18 @@ def export(recipe, photo, path, *, edge=0, output_edge=0, jpeg_quality=96, prese
             or (is_raw and partial_highlight.supports_stock(recipe.settings.stock)
                 and bool(photo.info.get('highlight_recovery'))!=recipe.settings.use_highlight_recovery)
             or (is_raw and bayer_chroma_clean.supports_stock(recipe.settings.stock)
-                and bool(photo.info.get('bayer_chroma_clean'))!=recipe.settings.use_bayer_chroma_clean)):
+                and bool(photo.info.get('bayer_chroma_clean'))!=recipe.settings.use_bayer_chroma_clean)
+            or (is_raw and (bool(photo.info.get('raw_bradford', False))!=bool(recipe.settings.raw_bradford)
+                            or abs(float(photo.info.get('lens_shading', 0.0))-float(recipe.settings.lens_shading))>1e-4))):
         photo=load(photo.path,edge=edge,anchor=recipe.anchor,expected=recipe.source,wide_tiff=recipe.settings.wide_tiff,
                    raw_exposure=recipe.settings.raw_exposure,auto_exposure=recipe.settings.auto_exposure,
                    raw_profile_version=recipe.settings.raw_profile_version,
                    one_light=recipe.settings.one_light,daylight_gate=recipe.settings.one_light or recipe.scene_wb is not None,
                    highlight_variant=recipe.settings.highlight_variant,
                    highlight_recovery=recipe.settings.use_highlight_recovery,
-                   bayer_chroma_clean_enabled=recipe.settings.use_bayer_chroma_clean)
+                   bayer_chroma_clean_enabled=recipe.settings.use_bayer_chroma_clean,
+                   raw_bradford=recipe.settings.raw_bradford,
+                   lens_shading_strength=recipe.settings.lens_shading)
     implementation=recipe.model
     if accelerated and recipe.settings.virtual:
         raise ValueError('Use a reference export for a Stock Lab variation.')

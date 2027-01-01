@@ -51,7 +51,8 @@ struct MacStock: Decodable {
     var hasPaper: Bool { paper || isBW }
     var slide: Bool { family == "Reversal" }
     var instant: Bool { family == "Instant" }
-    var isCustom: Bool { grainModel == nil && id != "neutral" }
+    var isDigital: Bool { id == "neutral" || id == "natural" }
+    var isCustom: Bool { grainModel == nil && !isDigital }
     var hasOneLightEnlarger: Bool { tungsten == true || id == "cinestill800t" }
     var usesLabTiming: Bool { tungsten == true || id == "cinestill800t" }
     var supportsNegativeFidelity: Bool { paper && (fidelityModel != nil || highlightModel != nil) }
@@ -86,6 +87,8 @@ struct MacCatalog: Decodable {
     let displayOutputModel: String?
     let enlargerBurnModel: String?
     let bwModel: String?
+    let naturalModel: String?
+    let rawColorModel: String?
     let balanceModel: String
     let paperModels: [String: String]
     let inputVersion, transform: String
@@ -257,15 +260,17 @@ private final class MacRaster {
     static func read(_ url: URL, anchor: Double? = nil, previewEdge: Int32 = 0,
                      wideTIFF: Bool = true, daylightGate: Bool = false,
                      cameraCurve: [Double]? = nil, highlightPack: String? = nil,
-                     highlightRecovery: Bool = false, bayerChromaClean: Bool = false) throws -> MacRaster {
+                     highlightRecovery: Bool = false, bayerChromaClean: Bool = false,
+                     rawBradford: Bool = false, lensShading: Double = 0.0) throws -> MacRaster {
         let ext = url.pathExtension.lowercased()
         if MacCatalog.shared.raw.contains(ext) {
             var pixels: UnsafeMutablePointer<Float>?
             var w: Int32 = 0, h: Int32 = 0, nw: Int32 = 0, nh: Int32 = 0
             var meter = anchor ?? .nan
             var wb: [Double] = [.nan, .nan, .nan]
-            let status = pad_raw_timed_fidelity(
+            let status = pad_raw_timed_color(
                 url.path, previewEdge, daylightGate ? 1 : 0, highlightRecovery ? 1 : 0, bayerChromaClean ? 1 : 0,
+                rawBradford ? 1 : 0, Float(lensShading),
                 &pixels, &w, &h, &nw, &nh, &meter, &wb,
                 cameraCurve, Int32(cameraCurve?.count ?? 0), highlightPack
             )
@@ -852,6 +857,8 @@ private struct MacSettings: Equatable {
     var auto_exposure: Bool = false
     var raw_exposure: RAWExposure = .camera
     var raw_profile_version: Int = RAWExposure.currentProfileVersion
+    var raw_bradford: Bool = false
+    var lens_shading: Double = 0.0
     var stock_variant: String? = nil
     var highlight_recovery: Bool = false
     var asymmetric_dir: Bool = false
@@ -865,10 +872,11 @@ private struct MacSettings: Equatable {
     var enlarger_burn: EnlargerBurn? = nil
     var scan: ScanFinish? = nil
 
-    var acutanceModeInt: Int32 { (material != "neutral" && chemical_acutance) ? 1 : 0 }
-    var lensGlassInt: Int32 { material != "neutral" ? (lens_glass?.rawInt ?? 0) : 0 }
-    var devProcessInt: Int32 { material != "neutral" ? (dev_process?.rawInt ?? 0) : 0 }
-    var sceneLightInt: Int32 { material != "neutral" ? (scene_light?.rawInt ?? 0) : 0 }
+    var isDigital: Bool { material == "neutral" || material == "natural" }
+    var acutanceModeInt: Int32 { (!isDigital && chemical_acutance) ? 1 : 0 }
+    var lensGlassInt: Int32 { !isDigital ? (lens_glass?.rawInt ?? 0) : 0 }
+    var devProcessInt: Int32 { !isDigital ? (dev_process?.rawInt ?? 0) : 0 }
+    var sceneLightInt: Int32 { !isDigital ? (scene_light?.rawInt ?? 0) : 0 }
     var outputSpaceInt: Int32 { material != "neutral" ? (output_space?.rawInt ?? 0) : 0 }
     var effectiveBWGrade: Double { bw_grade ?? 2.0 }
     var bwToneInt: Int32 { material == "bw" ? (bw_tone?.rawInt ?? 0) : 0 }
@@ -895,7 +903,7 @@ private struct MacSettings: Equatable {
 
     var lightbox: Bool { material == "reversal" && slide_view == "lightbox" }
     var activeFilter: LensFilter? {
-        guard material != "neutral" else { return nil }
+        guard !isDigital else { return nil }
         return filter_81c ? .warm : lens_filter
     }
     var extraFilter: LensFilter? {
@@ -912,8 +920,8 @@ private struct MacSettings: Equatable {
     var useBayerChromaClean: Bool { bayer_chroma_clean && fidelityEligible }
     var useFullFidelity: Bool { useAsymmetricDir && useTwoPopGrain && useHighlightRecovery && useBayerChromaClean }
     var useAnyFidelity: Bool { useAsymmetricDir || useTwoPopGrain || useHighlightRecovery || useBayerChromaClean }
-    var useStockGrain: Bool { stock_grain && stock.id != "neutral" && virtual == nil && !stock.isCustom }
-    var useAreaGrain: Bool { (area_grain || useStockGrain || stock.isCustom) && stock.id != "neutral" }
+    var useStockGrain: Bool { stock_grain && !stock.isDigital && virtual == nil && !stock.isCustom }
+    var useAreaGrain: Bool { (area_grain || useStockGrain || stock.isCustom) && !stock.isDigital }
 
     var variantRecord: StockVariant? {
         guard let stock_variant else { return nil }
@@ -1075,13 +1083,15 @@ private struct MacSettings: Equatable {
         if isRaw {
             out["raw_exposure"] = raw_exposure.rawValue
             out["raw_profile_version"] = raw_profile_version
+            if raw_bradford { out["raw_bradford"] = true }
+            if lens_shading > 1e-4 { out["lens_shading"] = (lens_shading * 1000).rounded() / 1000 }
         }
         if let stock_variant { out["stock_variant"] = stock_variant }
         if useHighlightRecovery { out["highlight_recovery"] = true }
         if useAsymmetricDir { out["asymmetric_dir"] = true }
         if useTwoPopGrain { out["two_pop_grain"] = true }
         if useBayerChromaClean { out["bayer_chroma_clean"] = true }
-        if material != "neutral" {
+        if !isDigital {
             if chemical_acutance { out["chemical_acutance"] = true }
             if let g = lens_glass { out["lens_glass"] = g.rawValue }
             if let d = dev_process { out["dev_process"] = d.rawValue }
@@ -1098,6 +1108,8 @@ private struct MacSettings: Equatable {
                     out["bw_split_hard"] = ((bw_split_hard ?? 0.0) * 1000).rounded() / 1000
                 }
             }
+        } else if material == "natural", let cs = output_space {
+            out["output_space"] = cs.rawValue
         }
         if lightbox { out["slide_view"] = "lightbox" }
         if let lens_filter { out["lens_filter"] = lens_filter.rawValue }
@@ -1127,7 +1139,7 @@ private struct MacSettings: Equatable {
         }
         var s = MacSettings()
         if let m = merged["material"] as? String { s.material = m }
-        guard ["neutral", "negative", "reversal", "instant", "original", "bw"].contains(s.material) else {
+        guard ["neutral", "natural", "negative", "reversal", "instant", "original", "bw"].contains(s.material) else {
             throw Problem("Unknown film material.")
         }
         if let a = merged["assist"] as? Bool { s.assist = a }
@@ -1177,6 +1189,13 @@ private struct MacSettings: Equatable {
             }
             s.raw_profile_version = v
         }
+        if let rb = merged["raw_bradford"] as? Bool { s.raw_bradford = rb }
+        if let ls = jsonNumber(merged["lens_shading"]) {
+            guard ls.isFinite, (0.0...1.0).contains(ls) else {
+                throw Problem("Lens shading strength must be between 0 and 1.")
+            }
+            s.lens_shading = (ls * 1000).rounded() / 1000
+        }
         if let sv = merged["stock_variant"] as? String {
             s.stock_variant = sv
         }
@@ -1215,18 +1234,18 @@ private struct MacSettings: Equatable {
         } else {
             s.bayer_chroma_clean = defaultFid
         }
-        if let ca = merged["chemical_acutance"] as? Bool { s.chemical_acutance = ca && s.material != "neutral" }
+        if let ca = merged["chemical_acutance"] as? Bool { s.chemical_acutance = ca && !s.isDigital }
         if let gs = merged["lens_glass"] as? String, !gs.isEmpty, gs != "off" {
             guard let g = LensGlassMode(rawValue: gs) else { throw Problem("Unknown lens glass mode.") }
-            s.lens_glass = s.material != "neutral" ? g : nil
+            s.lens_glass = !s.isDigital ? g : nil
         }
         if let ds = merged["dev_process"] as? String, !ds.isEmpty, ds != "normal" {
             guard let d = DevProcessMode(rawValue: ds) else { throw Problem("Unknown development process.") }
-            s.dev_process = s.material != "neutral" ? d : nil
+            s.dev_process = !s.isDigital ? d : nil
         }
         if let ls = merged["scene_light"] as? String, !ls.isEmpty, ls != "daylight" {
             guard let l = SceneLightPrior(rawValue: ls) else { throw Problem("Unknown scene light prior.") }
-            s.scene_light = s.material != "neutral" ? l : nil
+            s.scene_light = !s.isDigital ? l : nil
         }
         if let cs = merged["output_space"] as? String, !cs.isEmpty, cs != "srgb" {
             guard let space = OutputColorSpace(rawValue: cs) else { throw Problem("Unknown output color space.") }
@@ -1508,6 +1527,8 @@ private struct PhotoCacheKey: Hashable {
     let autoExposure: Bool
     let rawExposure: RAWExposure?
     let rawProfileVersion: Int?
+    let rawBradford: Bool
+    let lensShadingMilli: Int
     let highlightVariant: String?
 }
 
@@ -1652,6 +1673,8 @@ private final class OpenedMacPhoto {
             info["daylight_gate"] = key.daylightGate
             info["highlight_recovery"] = key.highlightRecovery
             info["bayer_chroma_clean"] = key.bayerChromaClean
+            if key.rawBradford { info["raw_bradford"] = true }
+            if key.lensShadingMilli > 0 { info["lens_shading"] = Double(key.lensShadingMilli) / 1000.0 }
             if let hv = key.highlightVariant { info["highlight_variant"] = hv }
             if let wb = working.sceneWB { info["scene_wb"] = wb }
         }
@@ -1845,10 +1868,10 @@ final class NativeMacEngine: @unchecked Sendable {
         let ad = asymDir && stock.supportsNegativeFidelity
         let tp = twoPopGrain && stock.supportsNegativeFidelity
         let fidTag = (ad || tp) ? "#f:\(ad ? 1 : 0)\(tp ? 1 : 0)" : ""
-        let am: Int32 = stock.id != "neutral" ? acutanceMode : 0
-        let lg: Int32 = stock.id != "neutral" ? lensGlass : 0
-        let dp: Int32 = stock.id != "neutral" ? devProcess : 0
-        let sl: Int32 = stock.id != "neutral" ? sceneLight : 0
+        let am: Int32 = !stock.isDigital ? acutanceMode : 0
+        let lg: Int32 = !stock.isDigital ? lensGlass : 0
+        let dp: Int32 = !stock.isDigital ? devProcess : 0
+        let sl: Int32 = !stock.isDigital ? sceneLight : 0
         let optTag = (am != 0 || lg != 0 || dp != 0 || sl != 0) ? "#o:\(am),\(lg),\(dp),\(sl)" : ""
         if let virtual {
             let vKey = "\(stock.id)#\(virtual.fingerprint)#\(ol)#\(wbKey)#\(pKey)\(fidTag)\(optTag)"
@@ -1911,6 +1934,8 @@ final class NativeMacEngine: @unchecked Sendable {
         let hlVariant = isRaw ? settings.highlightVariant : nil
         let hrFlag = settings.useHighlightRecovery && isRaw && hlVariant == nil
         let bccFlag = settings.useBayerChromaClean && isRaw && hlVariant == nil
+        let rbFlag = settings.raw_bradford && isRaw
+        let lsMilli = isRaw ? max(0, min(1000, Int((settings.lens_shading * 1000).rounded()))) : 0
         let autoFlag = settings.auto_exposure && isRaw
         let key = PhotoCacheKey(
             path: url.path,
@@ -1923,6 +1948,8 @@ final class NativeMacEngine: @unchecked Sendable {
             autoExposure: autoFlag,
             rawExposure: isRaw ? settings.raw_exposure : nil,
             rawProfileVersion: isRaw ? settings.raw_profile_version : nil,
+            rawBradford: rbFlag,
+            lensShadingMilli: lsMilli,
             highlightVariant: hlVariant
         )
         // Fast path: cache hit never contends on decodeLock.
@@ -1981,7 +2008,9 @@ final class NativeMacEngine: @unchecked Sendable {
             cameraCurve: camProfile.curve,
             highlightPack: hlPack,
             highlightRecovery: hrFlag,
-            bayerChromaClean: bccFlag
+            bayerChromaClean: bccFlag,
+            rawBradford: rbFlag,
+            lensShading: Double(lsMilli) / 1000.0
         )
         let working = decoded.scaled(1440)
         let native: MacRaster? = decoded.isNative ? decoded : nil
@@ -2043,7 +2072,9 @@ final class NativeMacEngine: @unchecked Sendable {
             cameraCurve: camProfile.curve,
             highlightPack: hlPack,
             highlightRecovery: photo.key.highlightRecovery,
-            bayerChromaClean: photo.key.bayerChromaClean
+            bayerChromaClean: photo.key.bayerChromaClean,
+            rawBradford: photo.key.rawBradford,
+            lensShading: Double(photo.key.lensShadingMilli) / 1000.0
         )
         let bytes = UInt64(full.count) * 12
         if bytes <= nativeBudget {
@@ -2060,6 +2091,8 @@ final class NativeMacEngine: @unchecked Sendable {
             cfg.auto_exposure = photo.key.autoExposure
             cfg.raw_exposure = photo.key.rawExposure ?? cfg.raw_exposure
             cfg.raw_profile_version = photo.key.rawProfileVersion ?? cfg.raw_profile_version
+            cfg.raw_bradford = photo.key.rawBradford
+            cfg.lens_shading = Double(photo.key.lensShadingMilli) / 1000.0
             if cfg.stock.supportsNegativeFidelity {
                 cfg.highlight_recovery = photo.key.highlightRecovery
                 cfg.bayer_chroma_clean = photo.key.bayerChromaClean
@@ -2071,7 +2104,7 @@ final class NativeMacEngine: @unchecked Sendable {
         let wb: [Double]? = (!cfg.one_light && stock.usesLabTiming && photo.isRaw && photo.key.daylightGate)
             ? canonicalWB(photo.working.sceneWB) : nil
         let model = cfg.rendererFor(sceneWB: wb)
-        if !cfg.assist {
+        if !cfg.assist || cfg.material == "natural" {
             let dec = MacDecision()
             return MacRecipe(
                 source: photo.digest,
@@ -2247,7 +2280,7 @@ final class NativeMacEngine: @unchecked Sendable {
         var filter: Int32 = 0
         if stock.isBW, let bf = cfg.bw_filter {
             filter = bf.filterSlot
-        } else if stock.id != "neutral", let lens = cfg.activeFilter {
+        } else if !stock.isDigital, let lens = cfg.activeFilter {
             guard let idx = MacCatalog.shared.lenses.firstIndex(of: lens) else {
                 throw Problem("Missing lens filter.")
             }
@@ -3159,6 +3192,8 @@ final class NativeMacEngine: @unchecked Sendable {
                 if settingsDict["auto_exposure"] == nil { cfg.auto_exposure = rec.settings.auto_exposure }
                 if settingsDict["raw_exposure"] == nil { cfg.raw_exposure = rec.settings.raw_exposure }
                 if settingsDict["raw_profile_version"] == nil { cfg.raw_profile_version = rec.settings.raw_profile_version }
+                if settingsDict["raw_bradford"] == nil { cfg.raw_bradford = rec.settings.raw_bradford }
+                if settingsDict["lens_shading"] == nil { cfg.lens_shading = rec.settings.lens_shading }
                 if settingsDict["assist"] == nil { cfg.assist = rec.settings.assist }
                 if settingsDict["highlight_recovery"] == nil { cfg.highlight_recovery = rec.settings.highlight_recovery }
                 if settingsDict["asymmetric_dir"] == nil { cfg.asymmetric_dir = rec.settings.asymmetric_dir }
@@ -3202,6 +3237,8 @@ final class NativeMacEngine: @unchecked Sendable {
                         return false
                     }
                 }
+                if photo.key.rawBradford != pf.settings.raw_bradford { return false }
+                if photo.key.lensShadingMilli != max(0, min(1000, Int((pf.settings.lens_shading * 1000).rounded()))) { return false }
                 let wantCam = pf.settings.raw_exposure == .camera && !pf.settings.auto_exposure
                 let gotCam = photo.key.rawExposure == .camera && !photo.key.autoExposure
                 return wantCam == gotCam && (!wantCam || pf.settings.raw_profile_version == photo.key.rawProfileVersion)
@@ -3668,7 +3705,7 @@ final class NativeMacEngine: @unchecked Sendable {
             guard (-3.0...3.0).contains(base) else {
                 throw Problem("Return film exposure to ±3 EV before bracketing.")
             }
-            let spanMap: [String: Double] = ["negative": 2.0, "bw": 2.0, "reversal": 1.0, "original": 1.5, "instant": 1.5, "neutral": 2.0]
+            let spanMap: [String: Double] = ["negative": 2.0, "bw": 2.0, "reversal": 1.0, "original": 1.5, "instant": 1.5, "neutral": 2.0, "natural": 2.0]
             var span = spanMap[cfg.material] ?? 2.0
             if !photo.isRaw { span = min(span, 0.5) }
             let srcKind = recipe.decision.source
@@ -3806,7 +3843,7 @@ final class NativeMacEngine: @unchecked Sendable {
                 let (clipDict, scopesDict) = try computeScanClippingAndScopes(
                     pregamut: pre,
                     activeScan: activeF,
-                    isNeutral: cfg.stockID == "neutral",
+                    isNeutral: cfg.isDigital,
                     includeScopes: wantScopes,
                     cropped: !uncropped && (cfg.crop != nil || cfg.geometry != nil),
                     settled: settled

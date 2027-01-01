@@ -45,6 +45,26 @@ struct AutoExposureControl: View {
                     didReset()
                 }
                 .help("Restore Camera Exposure, 0 EV and Auto off. Keep other edits.")
+                OpticalHairline()
+                OpticalSectionHeader(title: "RAW COLOR & OPTICS", detail: (m.edit.rawBradford || m.edit.lensShading > 0) ? "ACTIVE" : "OPTIONAL")
+                HStack {
+                    Text("DNG Bradford color").font(.system(size: 12)).foregroundStyle(p.ink)
+                    Spacer()
+                    OpticalMeterSwitch(isOn: m.edit.rawBradford) { m.setRAWBradford(!m.edit.rawBradford) }
+                }
+                .help("Use dual-illuminant DNG ColorMatrix1/2 interpolation with Bradford chromatic adaptation for improved tungsten/shade accuracy.")
+                MeterSlider(
+                    label: "Lens shading",
+                    value: Binding(
+                        get: { m.edit.lensShading * 100.0 },
+                        set: { m.setLensShading($0 / 100.0) }
+                    ),
+                    range: 0...100,
+                    defaultValue: 0,
+                    unit: "%",
+                    editing: m.groupDrag
+                )
+                .help("Aperture-aware radial vignetting compensation from DNG OpcodeList3 metadata (off by default).")
             }
         }
     }

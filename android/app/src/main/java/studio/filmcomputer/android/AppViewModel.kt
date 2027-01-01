@@ -289,7 +289,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val old = editFor(frame)
         var updated = transform(old)
         val anchorChanged = if (updated.autoExposure) {
-            old.daylightGate(engine.catalog) != updated.daylightGate(engine.catalog)
+            old.daylightGate(engine.catalog) != updated.daylightGate(engine.catalog) ||
+                old.rawBradford != updated.rawBradford ||
+                kotlin.math.abs(old.lensShading - updated.lensShading) > 1e-4
         } else {
             old.rawExposure != updated.rawExposure ||
                 old.cameraExposure(frame, engine.catalog) != updated.cameraExposure(frame, engine.catalog)

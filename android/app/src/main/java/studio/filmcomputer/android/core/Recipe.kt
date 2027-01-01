@@ -67,7 +67,7 @@ object RecipeCodec {
             if (stock.paper && stock.id != "negative") put("negative_stock", stock.id)
             if (stock.instant && stock.id != "fp100c") put("instant_stock", stock.id)
             if (stock.isBW && stock.id != "acros100") put("bw_stock", stock.id)
-            if (stock.id != "neutral") {
+            if (!stock.isDigital) {
                 if (edit.chemicalAcutance) put("chemical_acutance", true)
                 edit.lensGlass?.let { put("lens_glass", it.wire) }
                 edit.devProcess?.let { put("dev_process", it.wire) }
@@ -101,12 +101,17 @@ object RecipeCodec {
                         put("bw_split_hard", kotlin.math.round((edit.bwSplitHard ?: 0.0) * 1000.0) / 1000.0)
                     }
                 }
+            } else if (stock.id == "natural") {
+                edit.outputSpace?.let { put("output_space", it.wire) }
             }
             if (edit.oneLight) put("one_light", true)
             stock.overridePaper(edit.paper, catalog)?.let { put("paper", it) }
             if (frame.isRaw(catalog)) {
                 put("raw_exposure", edit.rawExposure.wire)
                 put("raw_profile_version", edit.rawProfileVersion)
+                if (edit.rawBradford) put("raw_bradford", true)
+                val ls = edit.lensShading.coerceIn(0.0, 1.0)
+                if (ls > 1e-4) put("lens_shading", kotlin.math.round(ls * 1000.0) / 1000.0)
             }
             put("slide_stock", if (stock.slide) stock.id else "ektachrome100")
             if (stock.slide && edit.slideView == "lightbox") put("slide_view", "lightbox")
@@ -272,14 +277,20 @@ object RecipeCodec {
         val asymmetricDir = s.optBoolean("asymmetric_dir", false)
         val twoPopGrain = s.optBoolean("two_pop_grain", false)
         val bayerChromaClean = s.optBoolean("bayer_chroma_clean", false)
-        val chemicalAcutance = stock.id != "neutral" && s.optBoolean("chemical_acutance", false)
-        val lensGlass = if (stock.id != "neutral" && s.has("lens_glass") && !s.isNull("lens_glass")) {
+        val rawBradford = isRaw && s.optBoolean("raw_bradford", false)
+        val lensShading = if (isRaw && s.has("lens_shading") && !s.isNull("lens_shading")) {
+            val v = s.getDouble("lens_shading")
+            require(v.isFinite() && v in 0.0..1.0) { "Lens shading strength out of range." }
+            v
+        } else 0.0
+        val chemicalAcutance = !stock.isDigital && s.optBoolean("chemical_acutance", false)
+        val lensGlass = if (!stock.isDigital && s.has("lens_glass") && !s.isNull("lens_glass")) {
             requireNotNull(LensGlassMode.fromWire(s.getString("lens_glass"))) { "Unknown lens glass mode." }
         } else null
-        val devProcess = if (stock.id != "neutral" && s.has("dev_process") && !s.isNull("dev_process")) {
+        val devProcess = if (!stock.isDigital && s.has("dev_process") && !s.isNull("dev_process")) {
             requireNotNull(DevProcessMode.fromWire(s.getString("dev_process"))) { "Unknown push/pull process." }
         } else null
-        val sceneLight = if (stock.id != "neutral" && s.has("scene_light") && !s.isNull("scene_light")) {
+        val sceneLight = if (!stock.isDigital && s.has("scene_light") && !s.isNull("scene_light")) {
             requireNotNull(SceneLightPrior.fromWire(s.getString("scene_light"))) { "Unknown scene light prior." }
         } else null
         val outputSpace = if (stock.id != "neutral" && s.has("output_space") && !s.isNull("output_space") && s.optString("output_space") != "srgb") {
@@ -377,6 +388,8 @@ object RecipeCodec {
             autoExposure = autoExposure,
             rawExposure = rawExposure,
             rawProfileVersion = rawProfileVersion,
+            rawBradford = rawBradford,
+            lensShading = lensShading,
             recipeAnchor = null,
             paper = stock.overridePaper(paper, catalog),
             slideView = slideView,

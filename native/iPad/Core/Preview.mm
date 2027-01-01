@@ -29,7 +29,7 @@ struct Kernels {
     id<MTLDevice> device = MTLCreateSystemDefaultDevice();
     id<MTLCommandQueue> queue = [device newCommandQueue];
     id<MTLCommandQueue> regionQueue = [device newCommandQueue];
-    Pipeline expose, scatter, boxLine, develop, finish, finishScan, neutral, grainNoise, grainNoiseCoarse, grainFilter;
+    Pipeline expose, scatter, boxLine, develop, finish, finishScan, neutral, natural, grainNoise, grainNoiseCoarse, grainFilter;
     Pipeline copyPacked, glassBlend, chemAcutance;
 
     Kernels() {
@@ -65,6 +65,7 @@ struct Kernels {
         finish = build(@"finishPrint");
         finishScan = build(@"finishPrintScan");
         neutral = build(@"neutralPrint");
+        natural = build(@"naturalPrint");
         grainNoise = build(@"grainNoise");
         grainNoiseCoarse = build(@"grainNoiseCoarse");
         grainFilter = build(@"grainFilter");
@@ -73,7 +74,7 @@ struct Kernels {
         chemAcutance = build(@"chemicalAcutance");
     }
     bool ready() const {
-        return queue && regionQueue && expose && scatter && boxLine && develop && finish && finishScan && neutral &&
+        return queue && regionQueue && expose && scatter && boxLine && develop && finish && finishScan && neutral && natural &&
                grainNoise && grainNoiseCoarse && grainFilter && copyPacked && glassBlend && chemAcutance;
     }
 };
@@ -108,7 +109,8 @@ struct TileEngine {
     size_t capacity = 0;
     Buffer input, exposure, density, temp, boxes, grain, grainCoarse, view, filmCurve, paperCurve, exposureTable, lampBuffer;
     Buffer halBuf, halTirTable, halPlateTable;
-    Buffer glassInput, glassSrc4, glassSb, glassVg, extVgBuf, acutInner, acutOuter;
+    Buffer glassInput, glassSrc4, glassSb, glassVg, extVgBuf, acutInner, acutOuter, naturalLutBuf;
+    Material *naturalLutStock = nullptr;
     bool grainShared = false;
     bool grainTwoPop = false;
     Material *stock = nullptr;
@@ -150,6 +152,8 @@ struct TileEngine {
 
     void invalidate() {
         stock = nullptr;
+        naturalLutStock = nullptr;
+        naturalLutBuf = nil;
         stockOptRev = ~0ULL;
         opticalValid = false;
         densityValid = false;
@@ -450,8 +454,24 @@ struct TileEngine {
                 p.shift[c] = float(exp2(x[0] + m.bias(m.neutralBias[c], controls)));
                 for (int j = 0; j < 3; j++) p.matrix[c * 3 + j] = float(m.screen[c][j]);
             }
-            [e setBytes:&p length:sizeof(p) atIndex:0];
-            launch(e, kernels.neutral, input, output);
+            if (m.neutral == 2 && !m.naturalLut.empty()) {
+                if (naturalLutStock != &m || !naturalLutBuf) {
+                    naturalLutBuf = upload(m.naturalLut);
+                    naturalLutStock = &m;
+                }
+                const auto &np = m.naturalParams;
+                p.natParams[0] = np.cbMin; p.natParams[1] = np.cbMax;
+                p.natParams[2] = np.crMin; p.natParams[3] = np.crMax;
+                p.natParams[4] = np.desatLimit; p.natParams[5] = np.desatStrength;
+                p.natParams[6] = np.midContrast; p.natParams[7] = np.diffuseWhite;
+                p.natParams[8] = np.hiPerChMix;
+                [e setBytes:&p length:sizeof(p) atIndex:0];
+                [e setBuffer:naturalLutBuf offset:0 atIndex:3];
+                launch(e, kernels.natural, input, output);
+            } else {
+                [e setBytes:&p length:sizeof(p) atIndex:0];
+                launch(e, kernels.neutral, input, output);
+            }
         } else {
             bool changed = stock != &m || filtered != filter || stockOptRev != m.optLabRev;
             const auto &o = m.optic;

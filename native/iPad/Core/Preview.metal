@@ -59,6 +59,124 @@ kernel void neutralPrint(constant PrintParameters &p [[buffer(0)]],
     out[i] = display(rgb, p);
 }
 
+static inline float natLinearToLstar(float y) {
+    y = max(y, 0.0f);
+    return y <= 0.00885645168f ? 9.03296296296f * y : 1.16f * pow(y, 1.0f / 3.0f) - 0.16f;
+}
+
+static inline float natLstarToLinear(float l) {
+    l = max(l, 0.0f);
+    if (l <= 0.08f) return l / 9.03296296296f;
+    float v = (l + 0.16f) / 1.16f;
+    return v * v * v;
+}
+
+static inline float natGradation1D(float y, float midContrast, float diffuseWhite) {
+    y = max(y, 0.0f);
+    const float yMid = 0.18f;
+    float yComp = y;
+    if (y > yMid) {
+        float t = (y - yMid) / (1.0f - yMid);
+        const float gp = 1.65f;
+        float ratio = (1.0f - yMid) / max(diffuseWhite - yMid, 1e-4f);
+        float alpha = pow(ratio, gp) - 1.0f;
+        yComp = yMid + (1.0f - yMid) * t / pow(1.0f + alpha * pow(t, gp), 1.0f / gp);
+    }
+    float l = natLinearToLstar(yComp);
+    const float lMid = 0.4949610758f;
+    if (midContrast != 0.0f) {
+        l = clamp(l + midContrast * (l * (1.0f - l)) * tanh((l - lMid) / 0.25f), 0.0f, 1.0f);
+    }
+    return natLstarToLinear(l);
+}
+
+kernel void naturalPrint(constant PrintParameters &p [[buffer(0)]],
+                         device const packed_float3 *src [[buffer(1)]],
+                         device ushort4 *out [[buffer(2)]],
+                         device const float2 *lut [[buffer(3)]],
+                         uint2 xy [[thread_position_in_grid]]) {
+    if (int(xy.x) >= p.width || int(xy.y) >= p.height) return;
+    uint i = xy.y * p.width + xy.x;
+    float3 rgb = max(float3(src[i]), 0.0f) * triplet(p.shift);
+    const float3 recW = float3(0.2627002120f, 0.6779980715f, 0.0593017165f);
+    float Y = dot(rgb, recW);
+    if (Y <= 1e-12f) {
+        out[i] = display(float3(0.0f), p);
+        return;
+    }
+    const float cbDen = 1.881399576f;
+    const float crDen = 1.474599576f;
+    float cbNorm = ((rgb.z - Y) / cbDen) / Y;
+    float crNorm = ((rgb.x - Y) / crDen) / Y;
+
+    // 65x65x2 Scaled2DLUT bilinear lookup (Y/Cr first, then X/Cb)
+    const int G = 65;
+    float sx = float(G - 1) / (p.natParams[1] - p.natParams[0]);
+    float sy = float(G - 1) / (p.natParams[3] - p.natParams[2]);
+    float fx = clamp((cbNorm - p.natParams[0]) * sx, 0.0f, float(G - 1));
+    float fy = clamp((crNorm - p.natParams[2]) * sy, 0.0f, float(G - 1));
+    int ix = min(int(fx), G - 2);
+    int iy = min(int(fy), G - 2);
+    float tx = fx - float(ix);
+    float ty = fy - float(iy);
+    int baseIdx = iy * G + ix;
+    float2 c00 = lut[baseIdx];
+    float2 c01 = lut[baseIdx + 1];
+    float2 c10 = lut[baseIdx + G];
+    float2 c11 = lut[baseIdx + G + 1];
+    float2 col0 = mix(c00, c10, ty);
+    float2 col1 = mix(c01, c11, ty);
+    float2 mapped = mix(col0, col1, tx);
+
+    float desatLimit = p.natParams[4];
+    float desatStr = p.natParams[5];
+    float wLow = 1.0f;
+    if (desatStr > 0.0f && Y < desatLimit) {
+        float u = clamp(1.0f - Y / max(desatLimit, 1e-6f), 0.0f, 1.0f);
+        wLow = max(1.0f - desatStr * u * u, 0.0f);
+    }
+    float cb2 = mapped.x * Y * wLow;
+    float cr2 = mapped.y * Y * wLow;
+    float3 sc = max(float3(
+        Y + 1.474599576f * cr2,
+        Y - 0.1645531268f * cb2 - 0.5713531268f * cr2,
+        Y + 1.881399576f * cb2
+    ), 0.0f);
+
+    float yS = dot(sc, recW);
+    if (yS <= 1e-12f) {
+        out[i] = display(float3(0.0f), p);
+        return;
+    }
+    float midC = p.natParams[6];
+    float diffW = p.natParams[7];
+    float hiMix = p.natParams[8];
+    float3 toned;
+    if (p.outputSpace >= 2) {
+        float lBase = natLinearToLstar(min(yS, 1.0f));
+        float lHdr = clamp(lBase + midC * (lBase * (1.0f - lBase)) * tanh((lBase - 0.4949610758f) / 0.25f), 0.0f, 1.0f);
+        float yBase = natLstarToLinear(lHdr);
+        float yHdr = yS <= 1.0f ? yBase : (1.0f + 5.0f * (yS - 1.0f) / (5.0f + (yS - 1.0f)));
+        toned = sc * (yHdr / yS);
+    } else {
+        float yT = natGradation1D(yS, midC, diffW);
+        float3 lumaToned = sc * (yT / yS);
+        if (hiMix > 0.0f && yS > 0.50f) {
+            float ht = clamp((yS - 0.50f) / 1.10f, 0.0f, 1.0f);
+            float hw = ht * ht * (3.0f - 2.0f * ht) * hiMix;
+            float3 perCh = float3(
+                natGradation1D(sc.x, midC, diffW),
+                natGradation1D(sc.y, midC, diffW),
+                natGradation1D(sc.z, midC, diffW)
+            );
+            toned = mix(lumaToned, perCh, hw);
+        } else {
+            toned = lumaToned;
+        }
+    }
+    out[i] = display(toned, p);
+}
+
 kernel void exposeFilm(constant PrintParameters &p [[buffer(0)]],
                        device const packed_float3 *src [[buffer(1)]],
                        device float4 *field [[buffer(2)]],

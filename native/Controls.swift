@@ -56,13 +56,14 @@ struct FilmControl: View {
     }
     var description: String {
         let review = m.edit.isUnderReview ? " · Under review" : ""
-        let lens = m.edit.material != "neutral" ? m.edit.lens.map { " · " + $0.rawValue } ?? "" : ""
+        let lens = !m.edit.isDigital ? m.edit.lens.map { " · " + $0.rawValue } ?? "" : ""
         let gate = m.edit.one_light == true ? " · One-light" : ""
         let output = m.edit.outputBadge.map { " · " + $0 } ?? ""
         if m.currentRoll != nil {
             return (diverged ? "This frame only" : "Following roll") + review + lens + gate + output
         }
         if m.edit.material == "neutral" { return "sRGB" + gate }
+        if m.edit.material == "natural" { return "Natural 2D" + gate }
         let family = ["negative": "Negative", "reversal": "Reversal", "instant": "Instant", "bw": "B&W Sheet", "original": "Positive"][m.edit.material] ?? ""
         return "\(family)  /  \(Int(m.edit.finish.gate_mm)) mm" + review + lens + gate + output
     }
@@ -308,7 +309,9 @@ struct FilmControl: View {
                     stockID: m.edit.stockID
                 )
                 OpticalHairline()
-            } else if m.edit.material != "neutral" {
+            } else if m.edit.material == "natural" {
+                NaturalColorSpacePicker(m: m)
+            } else if !m.edit.isDigital {
                 SpectralFilters(
                     mounted: Binding(get: { m.edit.lens }, set: {
                         m.edit.lens = $0
@@ -407,7 +410,7 @@ struct FilmControl: View {
                      ? "Choose a released version to use Stock Lab."
                      : "Choose a released version to use Stock Lab or halation.")
                     .font(.caption).foregroundStyle(p.inkSecondary)
-            } else if m.edit.material != "neutral" {
+            } else if !m.edit.isDigital {
                 Button {
                     show = false
                     m.inStockLab = true
@@ -477,7 +480,7 @@ struct FilmControlPopover: View {
         })
     }
     private var filmSheetKey: String {
-        "\(m.source?.path ?? "")|\(m.edit.manual["film_ev"] ?? 0)|\(m.edit.assist)|\(m.edit.raw_exposure?.rawValue ?? "auto")|\(m.edit.autoExposure)"
+        "\(m.source?.path ?? "")|\(m.edit.manual["film_ev"] ?? 0)|\(m.edit.assist)|\(m.edit.raw_exposure?.rawValue ?? "auto")|\(m.edit.autoExposure)|\(m.edit.rawBradford)|\(Int((m.edit.lensShading * 100).rounded()))"
     }
     private func choose(_ stock: String) {
         if let roll = m.currentRoll, applyRoll {
@@ -698,7 +701,9 @@ struct FilmControlPopover: View {
                     stockID: m.edit.stockID
                 )
                 OpticalHairline()
-            } else if m.edit.material != "neutral" {
+            } else if m.edit.material == "natural" {
+                NaturalColorSpacePicker(m: m)
+            } else if !m.edit.isDigital {
                 SpectralFilters(
                     mounted: Binding(get: { m.edit.lens }, set: {
                         m.edit.lens = $0
@@ -795,7 +800,7 @@ struct FilmControlPopover: View {
                      ? "Choose a released version to use Stock Lab."
                      : "Choose a released version to use Stock Lab or halation.")
                     .font(.caption).foregroundStyle(p.inkSecondary)
-            } else if m.edit.material != "neutral" {
+            } else if !m.edit.isDigital {
                 Button {
                     onClose()
                     m.inStockLab = true
@@ -1055,7 +1060,7 @@ struct ParameterEditorPopover: View {
             } else if m.filmCalibrationOpen {
                 Text("Adjusts the slide before development. Both Lightbox and Lab Scan use this calibration.")
                     .font(.caption).foregroundStyle(p.inkSecondary).fixedSize(horizontal: false, vertical: true)
-            } else if axis == .film && m.edit.material != "neutral" {
+            } else if axis == .film && !m.edit.isDigital {
                 Text("Adjust the light reaching the film before development.")
                     .font(.caption).foregroundStyle(p.inkSecondary)
             }
@@ -1358,7 +1363,7 @@ struct Parameter: View {
             } else if m.filmCalibrationOpen {
                 Text("Adjusts the slide before development. Both Lightbox and Lab Scan use this calibration.")
                     .font(.caption).foregroundStyle(p.inkSecondary).fixedSize(horizontal: false, vertical: true)
-            } else if axis == .film && m.edit.material != "neutral" {
+            } else if axis == .film && !m.edit.isDigital {
                 Text("Adjust the light reaching the film before development.")
                     .font(.caption).foregroundStyle(p.inkSecondary)
             }
@@ -1403,6 +1408,32 @@ struct Parameter: View {
         .help(selected
               ? (axis == .film && m.isRaw ? "Click to enter a value, set RAW exposure, or toggle Auto" : "Click to enter a precise value, zero, or lock total")
               : "Select \(axis.title(for: m.edit).lowercased()) scale")
+    }
+}
+
+private struct NaturalColorSpacePicker: View {
+    @ObservedObject var m: Studio
+    @Environment(\.opticalLightTable) private var lightTable
+
+    var body: some View {
+        let p = OpticalPalette(lightTable: lightTable)
+        VStack(alignment: .leading, spacing: 6) {
+            OpticalSectionHeader(title: "NATURAL COLOR SPACE", detail: m.edit.output_space?.title ?? "sRGB")
+            Picker("Color space", selection: Binding<String>(
+                get: { m.edit.output_space?.rawValue ?? "srgb" },
+                set: { next in
+                    m.edit.output_space = next == "srgb" ? nil : OutputColorSpace(rawValue: next)
+                    m.changed()
+                }
+            )) {
+                Text("sRGB").tag("srgb")
+                Text("P3").tag(OutputColorSpace.displayP3.rawValue)
+                Text("EDR 2.5×").tag(OutputColorSpace.edr25.rawValue)
+                Text("EDR 4×").tag(OutputColorSpace.edr40.rawValue)
+            }.labelsHidden().pickerStyle(.segmented).frame(height: 24)
+            Text("BT.2020 2D chromaticity remap with exposure-scaled shadow desaturation and luminous highlight headroom.")
+                .font(.caption).foregroundStyle(p.inkSecondary).fixedSize(horizontal: false, vertical: true)
+        }
     }
 }
 

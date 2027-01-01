@@ -8,7 +8,7 @@ import tempfile
 
 import numpy as np
 
-from filmcomputer import balance, bayer_chroma_clean, bw_stocks, catalog, display_output, drum_scan, enlarger_burn, filters, grain_sampling, grain_v2, halation, negative_fidelity, optical_lab, papers, partial_highlight, scan, slide_view, stock_lab, fast, material, optics, photo, spectra, stocks
+from filmcomputer import balance, bayer_chroma_clean, bw_stocks, catalog, display_output, drum_scan, enlarger_burn, filters, grain_sampling, grain_v2, halation, natural, negative_fidelity, optical_lab, papers, partial_highlight, raw_color, scan, slide_view, stock_lab, fast, material, optics, photo, spectra, stocks
 from filmcomputer.types import MATERIALS, SLIDES
 from filmcomputer.versions import stock_revision
 from filmcomputer import variants
@@ -64,6 +64,8 @@ STOCKS = {
     "hp5plus": ("HP5 Plus 400", "B&W"),
     "doublex5222": ("Double-X 5222", "B&W"),
     "ortho80": ("Ortho Plus 80", "B&W"),
+    # Clean-room HNCS-architecture digital finish (appended strictly at end so prior indices never shift)
+    "natural": ("Natural", "Baseline"),
 }
 
 
@@ -107,12 +109,18 @@ def pack(path, key):
 
         slide = key in SLIDES.values()
         is_bw = bw_stocks.is_bw_stock(key)
+        is_natural = key == "natural"
         paper_flag = catalog.is_negative(key) or is_bw
-        uses_scan0 = False if is_bw else catalog.uses_scanner(key, None)
-        grid = 33 if is_bw else (81 if (key not in MATERIALS or uses_scan0) else 49)
-        write(0x4643500B, paper_flag, slide, grid, key == "neutral", dtype="<i4")
+        uses_scan0 = False if (is_bw or is_natural) else catalog.uses_scanner(key, None)
+        grid = 33 if is_bw else (49 if is_natural else (81 if (key not in MATERIALS or uses_scan0) else 49))
+        neutral_flag = 2 if is_natural else int(key == "neutral")
+        write(0x4643500B, paper_flag, slide, grid, neutral_flag, dtype="<i4")
         write(material._NEUTRAL_BIAS, spectra.REC_TO_SCREEN,
               spectra.SRGB_TO_XYZ[1], spectra.RGB_TO_XYZ[1])
+        if is_natural:
+            nat_lut, nat_params = natural.pack_params("natural_standard")
+            write(nat_lut, nat_params, dtype="<f4")
+            return
         if key == "neutral":
             return
         if is_bw:
@@ -262,6 +270,16 @@ def main():
                 pack(folder / (code + ".fcp"), key)
                 print(name, stocks_out[-1]["revision"], flush=True)
                 continue
+            if key == "natural":
+                model = natural.fingerprint("natural_standard")
+                stocks_list_entry = dict(
+                    id=code, name=name, family=family, model=model,
+                    fast=model, revision=stock_revision(key, model),
+                )
+                stocks_out.append(stocks_list_entry)
+                pack(folder / (code + ".fcp"), key)
+                print(name, stocks_out[-1]["revision"], flush=True)
+                continue
             model = catalog.fingerprint(key)
             fast_id = catalog.fingerprint(key, accelerated=True)
             stocks_list_entry = dict(id=code, name=name, family=family, model=model,
@@ -349,6 +367,8 @@ def main():
                    displayOutputModel=display_output.implementation(),
                    enlargerBurnModel=enlarger_burn.implementation(),
                    bwModel=bw_stocks.implementation(),
+                   naturalModel=natural.fingerprint("natural_standard"),
+                   rawColorModel=raw_color.implementation(),
                    balanceModel=balance.fingerprint(), paperModels=paper_models, compatible=compatible, transform=stock_lab.implementation(), stocks=stocks_out, examples=examples, raw=sorted(photo.RAWS),
                    inputVersion=photo.INPUT_VERSION)
         (folder / "catalog.json").write_text(json.dumps(cat, indent=2))

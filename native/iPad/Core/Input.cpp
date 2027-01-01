@@ -3,6 +3,7 @@
 #include "../../../filmcomputer/Highlight15D.hpp"
 #include "../../../filmcomputer/PartialHighlight.hpp"
 #include "../../../filmcomputer/BayerChromaClean.hpp"
+#include "../../../filmcomputer/RawColor.hpp"
 #include <atomic>
 #include <cmath>
 #include <cstdio>
@@ -127,6 +128,11 @@ struct RawView {
     const fc::partial::Map *partialMap = nullptr;
     const uint16_t *rawVisible = nullptr;
     int tileOx = 0, tileOy = 0;
+    const float *bradfordMat = nullptr;
+    fc::rawcolor::RadialVignette vignette{};
+    float vignetteStrength = 0.0f;
+    int dispOriginX = 0, dispOriginY = 0;
+    int dispFullW = 0, dispFullH = 0;
 
     const uint16_t *operator()(int x,int y) const {
         const auto &s=image.sizes;
@@ -140,6 +146,8 @@ struct RawView {
         const auto &s = image.sizes;
         const auto *src = image.image;
         const bool doPartial = partialMap && partialMap->hasClipped && rawVisible;
+        const bool doBrad = bradfordMat != nullptr;
+        const bool doVig = vignette.valid && vignetteStrength > 0.0f && dispFullW > 0 && dispFullH > 0;
         if (!s.flip) src += size_t(y) * s.width + x;
         for (int i=0; i<length; ++i) {
             int sx = x + i, sy = y;
@@ -154,12 +162,20 @@ struct RawView {
                 pixel[1] * (1.f / 65535.f),
                 pixel[2] * (1.f / 65535.f),
             };
+            if (doBrad) {
+                float r0 = p3[0], g0 = p3[1], b0 = p3[2];
+                p3[0] = max(bradfordMat[0]*r0 + bradfordMat[1]*g0 + bradfordMat[2]*b0, 0.0f);
+                p3[1] = max(bradfordMat[3]*r0 + bradfordMat[4]*g0 + bradfordMat[5]*b0, 0.0f);
+                p3[2] = max(bradfordMat[6]*r0 + bradfordMat[7]*g0 + bradfordMat[8]*b0, 0.0f);
+            }
             if (doPartial) {
                 fc::partial::applyPixel(*partialMap, rawVisible, tileOx + sx, tileOy + sy, p3);
             }
-            row[3*i] = p3[0] * gain;
-            row[3*i+1] = p3[1] * gain;
-            row[3*i+2] = p3[2] * gain;
+            float vg = doVig ? vignette.gainAt(dispOriginX + x + i, dispOriginY + y, dispFullW, dispFullH, vignetteStrength) : 1.0f;
+            float gTot = gain * vg;
+            row[3*i] = p3[0] * gTot;
+            row[3*i+1] = p3[1] * gTot;
+            row[3*i+2] = p3[2] * gTot;
         }
         if (recovery && recovery->active && fullW > 0 && fullH > 0) {
             fc15d::apply_region(*recovery, fullW, fullH, x, y, length, 1, gain, row);
@@ -656,6 +672,10 @@ struct PadZoomRaw {
     shared_ptr<fc15d::RecoveryMap> recovery;
     shared_ptr<fc::partial::Map> partialMap;
     const uint16_t *rawVisible = nullptr;
+    bool useBradford = false;
+    float bradfordMat[9]{1,0,0, 0,1,0, 0,0,1};
+    fc::rawcolor::RadialVignette vignette{};
+    float vignetteStrength = 0.0f;
 
     int copyTile(int x, int y, int w, int h, float *dst) const {
         const auto &s = raw->imgdata.rawdata.sizes;
@@ -682,7 +702,9 @@ struct PadZoomRaw {
         int ox = (s.flip & 1) ? right - sx - sw : sx - left;
         int oy = (s.flip & 2) ? bottom - sy - sh : sy - top;
         if (s.flip & 4) swap(ox, oy);
-        RawView{tile, {}, nullptr, 0, 0, partialMap.get(), rawVisible, left, top}.copy(ox, oy, w, h, gain, dst);
+        RawView{tile, {}, nullptr, 0, 0, partialMap.get(), rawVisible, left, top,
+                useBradford ? bradfordMat : nullptr, vignette, vignetteStrength,
+                x - ox, y - oy, width, height}.copy(ox, oy, w, h, gain, dst);
         if (recovery && recovery->active) {
             fc15d::apply_region(*recovery, width, height, x, y, w, h, gain, dst);
         }
@@ -698,7 +720,8 @@ static int decodeRaw(const char *path, int previewEdge, int oneLight,
                      float **out, int *width, int *height,
                      int *nativeWidth, int *nativeHeight, double *anchor, double *sceneWB,
                      PadZoomRaw **zoom = nullptr, const double *coefficients = nullptr, int curveCount = 0,
-                     const char *highlightPack = nullptr, int highlightRecovery = 0, int bayerChromaClean = 0) {
+                     const char *highlightPack = nullptr, int highlightRecovery = 0, int bayerChromaClean = 0,
+                     int rawBradford = 0, float lensShading = 0.0f) {
     CameraCurve curve;
     if (curveCount) {
         if (curveCount != 2 || !coefficients || *anchor != 0) return LIBRAW_DATA_ERROR;
@@ -755,6 +778,24 @@ static int decodeRaw(const char *path, int previewEdge, int oneLight,
         }
         if (pad_zoom_is_cancelled(cancelToken)) return PAD_RAW_CANCELLED;
         if (sceneWB) computeSceneWB(raw->imgdata.color, sceneWB);
+        // Parse public TIFF/DNG tags once (SubIFD BlackLevel, ColorMatrix1/2, OpcodeList3).
+        fc::rawcolor::DngTags dngTags{};
+        fc::rawcolor::parseDngTags(path, dngTags);
+        int fixedBlack = fc::rawcolor::subifdZeroBlackFix(
+            dngTags, raw->imgdata.rawdata.color.black, raw->imgdata.rawdata.color.cblack);
+        if (fixedBlack > 0) {
+            raw->imgdata.rawdata.color.black = unsigned(fixedBlack);
+            raw->imgdata.color.black = unsigned(fixedBlack);
+        }
+        fc::rawcolor::DngColorSolution dngSol{};
+        if ((rawBradford && !oneLight) || lensShading > 0.0f) {
+            dngSol = fc::rawcolor::solveDngColor(dngTags, raw->imgdata.rawdata.color.cam_mul);
+        }
+        bool useBradford = rawBradford != 0 && !oneLight &&
+                           (rawBradford >= 2 ? dngSol.valid : dngSol.bradfordRecommended());
+        float effVigStrength = (lensShading > 0.0f && dngTags.vignette.valid)
+            ? dngTags.vignette.effectiveStrength(lensShading, dngTags.fnumber) : 0.0f;
+
         shared_ptr<fc15d::RecoveryMap> recovery;
         if (highlightPack && *highlightPack) {
             recovery = analyzeHighlight15D(*raw, oneLight, highlightPack);
@@ -776,7 +817,8 @@ static int decodeRaw(const char *path, int previewEdge, int oneLight,
         // on cameras with their own embedded matrix, including Hasselblad.
         auto &p=raw->imgdata.params;
         p.use_camera_wb=oneLight ? 0 : 1; p.use_auto_wb=0; p.no_auto_bright=1; p.adjust_maximum_thr=0;
-        p.gamm[0]=p.gamm[1]=1; p.output_bps=16; p.output_color=8; p.highlight=2; p.bright=1;
+        p.gamm[0]=p.gamm[1]=1; p.output_bps=16; p.output_color=useBradford ? 0 : 8; p.highlight=2; p.bright=1;
+        if (fixedBlack > 0) p.user_black = fixedBlack;
         if (zoom) {
             bool tiled = isfinite(*anchor) && raw->canTile(oneLight) &&
                          size.width == raw->imgdata.rawdata.sizes.width &&
@@ -788,7 +830,9 @@ static int decodeRaw(const char *path, int previewEdge, int oneLight,
             if (tiled) {
                 auto *source = new PadZoomRaw{std::move(largeGuard), cancelToken, std::move(raw),
                                               float(exp2(*anchor)), fullW, fullH, true, curve,
-                                              std::move(recovery), std::move(partialMap), rawVisible};
+                                              std::move(recovery), std::move(partialMap), rawVisible,
+                                              useBradford, {}, dngTags.vignette, effVigStrength};
+                if (useBradford) copy_n(dngSol.camWbToRec2020, 9, source->bradfordMat);
                 source->raw->set_progress_handler(rawProgressCallback, &source->token);
                 *zoom = source;
                 *nativeWidth = fullW; *nativeHeight = fullH;
@@ -810,17 +854,22 @@ static int decodeRaw(const char *path, int previewEdge, int oneLight,
             w!=((s.flip&4)?s.height:s.width) || h!=((s.flip&4)?s.width:s.height))
             return LIBRAW_DATA_ERROR;
         if (useRegion && (cropX + cropW > w || cropY + cropH > h)) return LIBRAW_DATA_ERROR;
+        const float *bradPtr = useBradford ? dngSol.camWbToRec2020 : nullptr;
         // Meter on the unboosted linear RAW so switching highlight recovery on
         // or off preserves the exact exposure anchor.
-        if (!isfinite(*anchor)) *anchor=meter(RawView{raw->imgdata, curve},w,h);
-        RawView view{raw->imgdata, curve, recovery.get(), w, h, partialMap.get(), rawVisible, 0, 0};
+        if (!isfinite(*anchor)) *anchor=meter(RawView{raw->imgdata, curve, nullptr, 0, 0, nullptr, nullptr, 0, 0, bradPtr, dngTags.vignette, effVigStrength, 0, 0, w, h},w,h);
+        RawView view{raw->imgdata, curve, recovery.get(), w, h, partialMap.get(), rawVisible, 0, 0,
+                     bradPtr, dngTags.vignette, effVigStrength, 0, 0, w, h};
         float gain=float(exp2(*anchor));
         if (zoom) {
             // The callback data belongs to this stack frame. Subsequent copies
             // read only the developed image, and never invoke LibRaw again.
             raw->set_progress_handler(nullptr, nullptr);
-            *zoom = new PadZoomRaw{std::move(largeGuard), cancelToken, std::move(raw), gain, w, h, false, curve,
-                                   std::move(recovery), std::move(partialMap), rawVisible};
+            auto *z = new PadZoomRaw{std::move(largeGuard), cancelToken, std::move(raw), gain, w, h, false, curve,
+                                     std::move(recovery), std::move(partialMap), rawVisible,
+                                     useBradford, {}, dngTags.vignette, effVigStrength};
+            if (useBradford) copy_n(dngSol.camWbToRec2020, 9, z->bradfordMat);
+            *zoom = z;
             *nativeWidth=w; *nativeHeight=h;
             return LIBRAW_SUCCESS;
         }
@@ -880,9 +929,18 @@ extern "C" int pad_zoom_open_highlight(const char *path, int daylightGate, int h
 extern "C" int pad_zoom_open_fidelity(const char *path, int daylightGate, int highlightRecovery, int bayerChromaClean, uint64_t cancelToken,
                                       PadZoomRaw **out, int *width, int *height, double *anchor, double *sceneWB,
                                       const double *curve, int curveCount, const char *highlightPack) {
+    return pad_zoom_open_color(path, daylightGate, highlightRecovery, bayerChromaClean, 0, 0.0f, cancelToken,
+                               out, width, height, anchor, sceneWB, curve, curveCount, highlightPack);
+}
+
+extern "C" int pad_zoom_open_color(const char *path, int daylightGate, int highlightRecovery, int bayerChromaClean,
+                                   int rawBradford, float lensShading, uint64_t cancelToken,
+                                   PadZoomRaw **out, int *width, int *height, double *anchor, double *sceneWB,
+                                   const double *curve, int curveCount, const char *highlightPack) {
     *out = nullptr;
     return decodeRaw(path, 0, daylightGate, false, 0, 0, 0, 0, cancelToken,
-                     nullptr, nullptr, nullptr, width, height, anchor, sceneWB, out, curve, curveCount, highlightPack, highlightRecovery, bayerChromaClean);
+                     nullptr, nullptr, nullptr, width, height, anchor, sceneWB, out, curve, curveCount,
+                     highlightPack, highlightRecovery, bayerChromaClean, rawBradford, lensShading);
 }
 
 extern "C" int pad_zoom_copy(const PadZoomRaw *source, int x, int y, int w, int h, float *dst) {
@@ -892,7 +950,9 @@ extern "C" int pad_zoom_copy(const PadZoomRaw *source, int x, int y, int w, int 
     try {
         if (source->tiled) return source->copyTile(x, y, w, h, dst);
         RawView{source->raw->imgdata, source->curve, source->recovery.get(), source->width, source->height,
-                source->partialMap.get(), source->rawVisible, 0, 0}
+                source->partialMap.get(), source->rawVisible, 0, 0,
+                source->useBradford ? source->bradfordMat : nullptr,
+                source->vignette, source->vignetteStrength, 0, 0, source->width, source->height}
             .copy(x, y, w, h, source->gain, dst);
         return 1;
     } catch (const bad_alloc &) { return PAD_RAW_MEMORY; }
@@ -929,8 +989,17 @@ extern "C" int pad_raw_timed_fidelity(const char *path, int previewEdge, int day
                                       float **out, int *width, int *height,
                                       int *nativeWidth, int *nativeHeight, double *anchor, double *sceneWB,
                                       const double *curve, int curveCount, const char *highlightPack) {
+    return pad_raw_timed_color(path, previewEdge, daylightGate, highlightRecovery, bayerChromaClean, 0, 0.0f,
+                               out, width, height, nativeWidth, nativeHeight, anchor, sceneWB, curve, curveCount, highlightPack);
+}
+extern "C" int pad_raw_timed_color(const char *path, int previewEdge, int daylightGate, int highlightRecovery, int bayerChromaClean,
+                                   int rawBradford, float lensShading,
+                                   float **out, int *width, int *height,
+                                   int *nativeWidth, int *nativeHeight, double *anchor, double *sceneWB,
+                                   const double *curve, int curveCount, const char *highlightPack) {
     return decodeRaw(path, previewEdge, daylightGate, false, 0, 0, 0, 0, 0,
-                     out, width, height, nativeWidth, nativeHeight, anchor, sceneWB, nullptr, curve, curveCount, highlightPack, highlightRecovery, bayerChromaClean);
+                     out, width, height, nativeWidth, nativeHeight, anchor, sceneWB, nullptr, curve, curveCount,
+                     highlightPack, highlightRecovery, bayerChromaClean, rawBradford, lensShading);
 }
 extern "C" int pad_raw_region_profile(const char *path,int oneLight,int cropX,int cropY,int cropW,int cropH,
                                       uint64_t cancelToken,float **out,int *width,int *height,
@@ -944,8 +1013,19 @@ extern "C" int pad_raw_region_fidelity(const char *path, int oneLight, int highl
                                        uint64_t cancelToken, float **out, int *width, int *height,
                                        int *nativeWidth, int *nativeHeight, double *anchor, double *sceneWB,
                                        const double *curve, int curveCount) {
+    return pad_raw_region_color(path, oneLight, highlightRecovery, bayerChromaClean, 0, 0.0f,
+                                cropX, cropY, cropW, cropH, cancelToken,
+                                out, width, height, nativeWidth, nativeHeight, anchor, sceneWB, curve, curveCount);
+}
+extern "C" int pad_raw_region_color(const char *path, int oneLight, int highlightRecovery, int bayerChromaClean,
+                                    int rawBradford, float lensShading,
+                                    int cropX, int cropY, int cropW, int cropH,
+                                    uint64_t cancelToken, float **out, int *width, int *height,
+                                    int *nativeWidth, int *nativeHeight, double *anchor, double *sceneWB,
+                                    const double *curve, int curveCount) {
     return decodeRaw(path, 0, oneLight, true, cropX, cropY, cropW, cropH, cancelToken,
-                     out, width, height, nativeWidth, nativeHeight, anchor, sceneWB, nullptr, curve, curveCount, nullptr, highlightRecovery, bayerChromaClean);
+                     out, width, height, nativeWidth, nativeHeight, anchor, sceneWB, nullptr, curve, curveCount,
+                     nullptr, highlightRecovery, bayerChromaClean, rawBradford, lensShading);
 }
 extern "C" int pad_raw_region(const char *path,int oneLight,int cropX,int cropY,int cropW,int cropH,
                               uint64_t cancelToken,float **out,int *width,int *height,

@@ -95,6 +95,8 @@ struct Recipe: Codable {
         let enlarger_burn: EnlargerBurn?
         let raw_exposure: RAWExposure?
         let raw_profile_version: Int?
+        let raw_bradford: Bool?
+        let lens_shading: Double?
         let paper: String?
         let virtual: VirtualStock?
     }
@@ -158,6 +160,8 @@ struct Recipe: Codable {
                             enlarger_burn: edit.activeEnlargerBurn,
                             raw_exposure: frame.raw ? edit.rawExposure ?? .camera : nil,
                             raw_profile_version: frame.raw ? edit.rawProfileVersion ?? 1 : nil,
+                            raw_bradford: (frame.raw && edit.useRawBradford) ? true : nil,
+                            lens_shading: (frame.raw && edit.lensShadingStrength > 1e-4) ? (edit.lensShadingStrength * 1000).rounded() / 1000 : nil,
                             paper: stock.overridePaper(edit.paper), virtual: edit.virtual)
         suggested = Dictionary(uniqueKeysWithValues: axes.map { ($0.id, decision.delta[$0.id] ?? 0) })
         resolved = Dictionary(uniqueKeysWithValues: axes.map { control in
@@ -235,12 +239,15 @@ struct Recipe: Codable {
         if let bg = s.bw_grade, !(0.0...5.0).contains(bg) { throw invalid }
         if let bs = s.bw_split_soft, !(-2.0...2.0).contains(bs) { throw invalid }
         if let bh = s.bw_split_hard, !(-2.0...2.0).contains(bh) { throw invalid }
+        if let ls = s.lens_shading, !(0.0...1.0).contains(ls) { throw invalid }
         let hasSplit = frame.stocks[index].isBW && (s.bw_split_soft != nil || s.bw_split_hard != nil)
         if let burn = s.enlarger_burn, !EnlargerBurn.valid(burn) { throw invalid }
         var edit = Edit(crop: s.crop, geometry: s.geometry?.canonical, intent: s.intent, subject: s.subject, finish: f, filter: s.filter_81c, lens_filter: s.lens_filter,
                         areaGrain: s.area_grain ?? (s.stock_grain == true && s.virtual == nil),
                         wideTIFF: s.wide_tiff ?? false, oneLight: s.one_light == true ? true : nil,
                         autoExposure: automatic, rawExposure: base, rawProfileVersion: profileVersion,
+                        rawBradford: s.raw_bradford == true ? true : nil,
+                        lensShading: (s.lens_shading ?? 0.0) > 1e-4 ? s.lens_shading : nil,
                         paper: frame.stocks[index].overridePaper(s.paper),
                         slideView: frame.stocks[index].slide ? s.slide_view : nil,
                         otherFamilyAssist: frame.raw && s.auto_exposure != nil ? false : nil,
