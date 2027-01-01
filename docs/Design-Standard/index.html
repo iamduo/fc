@@ -279,6 +279,18 @@
   .axiom h3 { font-size: 13px; margin-bottom: 4px; }
   .axiom p { font-size: 11.5px; color: var(--ink-2); margin: 0; line-height: 1.45; }
 
+  /* Computational Film · product language */
+  #computational-film { scroll-margin-top: 74px; margin-bottom: 24px; }
+  .brand-copy { display: flex; flex-direction: column; justify-content: center; padding: clamp(16px, 3vw, 32px); }
+  .brand-copy h3 { font-size: clamp(26px, 3vw, 40px); line-height: 1.1; letter-spacing: -0.04em; }
+  .brand-copy p { margin: 0; font-size: clamp(15px, 1.5vw, 19px); }
+  .brand-copy em { margin-top: 16px; color: var(--ink-2); font-size: 13px; }
+  .brand-terms { display: grid; grid-template-columns: auto 1fr; margin: 0; font-size: 13px; }
+  .brand-terms dt, .brand-terms dd { margin: 0; padding: 5px 0; border-bottom: 1px solid var(--line); }
+  .brand-terms dt { padding-right: 12px; color: var(--ink-2); }
+  .brand-terms dd { font-weight: 600; }
+  .brand-usage { max-width: 85ch; margin: 12px 0 0; color: var(--ink-2); font-size: 13px; }
+
   /* Brand Mark Trio */
   .mark-trio { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
   .mark-tile {
@@ -806,7 +818,7 @@
   <aside class="sidebar" aria-label="Design standard sections">
     <div class="side-label">Specification Index</div>
     <ul class="nav-list" id="tocNav">
-      <li><a href="#philosophy" class="active"><span class="idx">00</span>Philosophy &amp; Mark</a></li>
+      <li><a href="#philosophy" class="active"><span class="idx">00</span>Philosophy &amp; Identity</a></li>
       <li><a href="#color"><span class="idx">01</span>Polarity, Contrast &amp; Code</a></li>
       <li><a href="#geometry"><span class="idx">02</span>Spacing, Radii &amp; Strokes</a></li>
       <li><a href="#typography"><span class="idx">03</span>Typography &amp; Vocabulary</a></li>
@@ -864,6 +876,30 @@
             <div class="axiom"><div class="num">05 · CONTINUITY</div><h3>Zero Old-UX Seams</h3><p>Every sheet, popover, Stock Lab, Finish panel, Batch dialog, and Android Camera HUD shares the same optical vocabulary.</p></div>
           </div>
         </div>
+      </div>
+
+      <div id="computational-film">
+        <div class="sec-eyebrow"><span class="code">00 / Product language</span></div>
+        <h2>Computational Film</h2>
+        <p class="sublead">Use <strong>Computational Film</strong> to name the medium in product introductions, guides, and interface copy. It covers both original emulsions such as Original 01 and models of existing stocks such as Ektachrome 100. Use <em>film simulation</em> when describing the work of modeling a particular physical stock. A stock name alone makes no claim of physical equivalence.</p>
+        <div class="grid-2">
+          <div class="card rail brand-copy">
+            <h3>Film Computer</h3>
+            <p>A darkroom for computational film.</p>
+            <em>Expose light. Develop color. Invent emulsions.</em>
+          </div>
+          <dl class="brand-terms">
+            <dt>Instrument</dt><dd>Film Computer</dd>
+            <dt>Medium</dt><dd>Computational Film</dd>
+            <dt>Stock</dt><dd>Digital Emulsion</dd>
+            <dt>Process</dt><dd>Spectral Development</dd>
+            <dt>Workspace</dt><dd>Digital Darkroom</dd>
+            <dt>Developed negative</dt><dd>Digital Negative</dd>
+            <dt>Developed slide</dt><dd>Digital Transparency</dd>
+          </dl>
+        </div>
+        <p class="brand-usage">Keep <strong>Film Computer</strong> capitalized. Use title case for the other terms in headings and lowercase in running text. Set the descriptor directly below the product name. The third line is an optional tagline.</p>
+        <p class="brand-usage">Use <em>digital negative</em> and <em>digital transparency</em> for the developed image. When referring to a file, name the actual format or role, such as a DNG source, a saved recipe, or a TIFF export.</p>
       </div>
 
       <div class="card-head">
@@ -1042,6 +1078,9 @@
         <span class="right">SANS EDITORIAL + MONO INSTRUMENT</span>
       </div>
       <h2>Two Voices, Zero Layout Jitter</h2>
+      <p class="sublead">
+        Follow the <a href="#computational-film" style="color:var(--ink)">Computational Film vocabulary</a> for product language. Keep established control labels and individual stock names intact.
+      </p>
       <p class="sublead">
         Toggle <strong>Tabular Digits</strong> below while scrubbing the exposure slider to see why <code>.monospacedDigit()</code> / <code>tabular-nums</code> is mandatory on every live numeric readout.
       </p>

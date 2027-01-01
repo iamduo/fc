@@ -16,6 +16,28 @@ Film Computer is a **calibrated darkroom optical instrument**—an interface clo
 4. **Physical optics earn material craft.** Elements that correspond to real physical light—machined knurled spectral lens filters, multi-coated optical glass reflections, bayonet twist-lock mounts, skewed meniscus `LensReveal` wipes, `81λ` spectral sensitivity curves, and H&D / E-6 sensitometer reticles—are rendered with high-precision instrument geometry. Everything around them stays quiet Swiss-grid hairlines and flat neutral planes.
 5. **No old-UX seams.** Every secondary flow—popovers, sheets, dialogs, Finish sub-panels, Stock Lab, Crop Easel, Batch workflows, Proofs/Presets, and the Android Camera HUD—must feel like the exact same instrument as the primary Develop stage in both Darkroom and Light Table modes.
 
+### 1.1 Computational Film
+
+> **Film Computer**<br>
+> A darkroom for computational film.<br>
+> *Expose light. Develop color. Invent emulsions.*
+
+Use **Computational Film** to name the medium in product introductions, guides, and interface copy. It covers both original emulsions such as Original 01 and models of existing stocks such as Ektachrome 100. Use *film simulation* when describing the work of modeling a particular physical stock. A stock name alone makes no claim of physical equivalence.
+
+| Role | Preferred term |
+|---|---|
+| Instrument | **Film Computer** |
+| Medium | **Computational Film** |
+| Stock | **Digital Emulsion** |
+| Process | **Spectral Development** |
+| Workspace | **Digital Darkroom** |
+| Developed negative | **Digital Negative** |
+| Developed slide | **Digital Transparency** |
+
+Keep **Film Computer** capitalized. Use title case for the other terms in headings and lowercase in running text. Set the descriptor directly below the product name. The third line is an optional tagline. See the [brand specimen](docs/Design-Standard/index.html#computational-film).
+
+Use *digital negative* and *digital transparency* for the developed image. When referring to a file, name the actual format or role, such as a DNG source, a saved recipe, or a TIFF export.
+
 ---
 
 ## 2. Dual Workspace Polarity & Color System
@@ -78,6 +100,7 @@ Film Computer supports two calibrated workspace polarities toggled via `OpticalM
 - **Grotesque sans-serif editorial voice:**
   - Stock titles (`Portra 400`, `Ektachrome 100`), stage headers (`Develop`, `Output`, `Finish`), sheet titles, and explanatory prose.
 - **Terminology consistency:**
+  - Follow the [Computational Film vocabulary](#11-computational-film) for product language. Keep established control labels and individual stock names intact.
   - Always distinguish **Develop** (film exposure & emulsion chemistry), **Output** (print paper, direct scan, or slide view), and **Finish** (optional digital edits in a reversible draft).
   - Use plain photographic language (`Film Exposure`, `Print Exposure`, `Printer Exposure`, `Scan Balance`, `Digital Exposure`, `Lab Tech`, `Camera Exposure`, `Linear RAW`). Never expose internal JSON field names or engine codes in user-facing labels.
 
