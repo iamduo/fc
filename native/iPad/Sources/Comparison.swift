@@ -22,7 +22,7 @@ struct Wipe: View {
                                 let edit = withAssist(row == 1, neutral: col == 0)
                                 VStack(spacing: 6) {
                                     session.printView(edit: edit).aspectRatio(left.aspect, contentMode: .fit)
-                                    Text((row == 1 ? "ASSISTED · " : "") + (col == 0 ? "NEUTRAL" : session.filmName.uppercased()))
+                                    Text((row == 1 ? "ASSISTED · " : "") + (col == 0 ? "NATURAL" : session.filmName.uppercased()))
                                         .font(.system(size: 10, weight: .medium, design: .monospaced))
                                         .tracking(0.9)
                                         .foregroundStyle(Color.white.opacity(0.65))
@@ -58,7 +58,7 @@ struct Wipe: View {
                         .frame(width: proxy.size.width, height: proxy.size.height)
                     }
                     HStack {
-                        Text((compareLab ? "Lab off" : "Neutral").uppercased())
+                        Text((compareLab ? "Lab off" : "Natural").uppercased())
                         Spacer()
                         Text((compareLab ? "Lab on" : session.filmName).uppercased()).fontWeight(.semibold).foregroundStyle(.white)
                     }
@@ -84,7 +84,8 @@ struct Wipe: View {
 
     func withAssist(_ enabled: Bool, neutral: Bool = false) -> Edit {
         var edit = session.live
-        if neutral, let index = session.frame.stocks.firstIndex(where: { $0.id == "neutral" }) {
+        if neutral, let index = session.frame.stocks.firstIndex(where: { $0.id == "natural" })
+            ?? session.frame.stocks.firstIndex(where: { $0.id == "neutral" }) {
             edit.index = index
             edit.virtual = nil
             edit.stockVariant = nil

@@ -46,7 +46,7 @@ struct AutoExposureControl: View {
                 }
                 .help("Restore Camera Exposure, 0 EV and Auto off. Keep other edits.")
                 OpticalHairline()
-                OpticalSectionHeader(title: "RAW COLOR & OPTICS", detail: (m.edit.rawBradford || m.edit.lensShading > 0) ? "ACTIVE" : "OPTIONAL")
+                OpticalSectionHeader(title: "RAW COLOR & OPTICS", detail: (m.edit.rawBradford || m.edit.lensShading > 0) ? "ACTIVE" : "OFF")
                 HStack {
                     Text("DNG Bradford color").font(.system(size: 12)).foregroundStyle(p.ink)
                     Spacer()
@@ -345,7 +345,7 @@ struct ContactSheet: View {
     @ViewState private var comparison = 0
     @ViewState private var split = 0.5
     var labels: [Int: String] {
-        [0: "Neutral", 1: filmName, 2: "Assisted · Neutral", 3: "Assisted · \(filmName)"]
+        [0: "Natural", 1: filmName, 2: "Assisted · Natural", 3: "Assisted · \(filmName)"]
     }
     var body: some View {
         VStack(spacing: 14) {
@@ -381,7 +381,7 @@ struct ContactSheet: View {
                     .frame(width: geo.size.width, height: geo.size.height)
                 }
                 HStack {
-                    SmallCap(compareLab ? "Lab off" : "Neutral")
+                    SmallCap(compareLab ? "Lab off" : "Natural")
                     Spacer()
                     SmallCap(compareLab ? "Lab on" : filmName)
                 }

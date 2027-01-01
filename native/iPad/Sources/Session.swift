@@ -293,6 +293,7 @@ struct Edit: Codable, Hashable {
     var rawProfileVersion: Int? = RAWExposure.currentProfileVersion
     // Missing in saved edits, which must retain their original stock-specific cleanup.
     var rawChromaClean: Bool? = nil
+    // Missing in pre-default saved edits; defaults to on for RAWs unless explicitly false (or replayed from a legacy recipe).
     var rawBradford: Bool? = nil
     var lensShading: Double? = nil
     var replayAnchor: Double?
@@ -336,7 +337,7 @@ struct Edit: Codable, Hashable {
     }
 
     static func fresh(raw: Bool) -> Edit {
-        Edit(rawChromaClean: raw ? true : nil, otherFamilyAssist: raw ? false : nil, assisted: !raw)
+        Edit(rawChromaClean: raw ? true : nil, rawBradford: raw ? true : nil, otherFamilyAssist: raw ? false : nil, assisted: !raw)
     }
 
     var daylightGate: Bool { oneLight == true || parentStock.usesLabTiming }
@@ -354,7 +355,7 @@ struct Edit: Codable, Hashable {
     // Older iPad edits can contain bayerChromaClean = true even for slides.
     // Its old eligibility check must still apply when the input key is absent.
     var useRawChromaClean: Bool { rawChromaClean == true || useBayerChromaClean }
-    var useRawBradford: Bool { rawBradford == true }
+    var useRawBradford: Bool { rawBradford != false }
     var lensShadingStrength: Double { max(0.0, min(1.0, lensShading ?? 0.0)) }
     var useChemicalAcutance: Bool { !parentStock.isDigital && chemicalAcutance == true }
     var activeLensGlass: LensGlassMode? { !parentStock.isDigital ? lensGlass : nil }
@@ -681,7 +682,7 @@ extension Edit {
         try c.encodeIfPresent(rawExposure, forKey: .rawExposure)
         try c.encodeIfPresent(rawProfileVersion, forKey: .rawProfileVersion)
         try c.encodeIfPresent(rawChromaClean, forKey: .rawChromaClean)
-        try c.encodeIfPresent(rawBradford == true ? true : nil, forKey: .rawBradford)
+        try c.encodeIfPresent(rawBradford, forKey: .rawBradford)
         try c.encodeIfPresent(lensShadingStrength > 1e-4 ? (lensShadingStrength * 1000).rounded() / 1000 : nil, forKey: .lensShading)
         try c.encodeIfPresent(replayAnchor, forKey: .replayAnchor)
         try c.encodeIfPresent(paper, forKey: .paper)

@@ -815,7 +815,8 @@ class ModelsTest {
         )
 
         val baselineIds = catalog.groupedStocks().first { it.first == "Baseline" }.second.map { it.second.id }
-        assertEquals(listOf("neutral", "natural"), baselineIds)
+        assertEquals(listOf("natural"), baselineIds)
+        assertTrue(Edit().rawBradford)
 
         val natIdx = catalog.indexOfStock("natural")
         val nat = catalog.stocks[natIdx]
@@ -860,11 +861,22 @@ class ModelsTest {
         assertTrue(replayed.rawBradford)
         assertEquals(0.75, replayed.lensShading, 1e-6)
         assertEquals(OutputColorSpace.EDR_2_5, replayed.outputSpace)
+        assertTrue(frame.freshEdit(catalog).rawBradford)
+
+        // Legacy recipe omitting raw_bradford replays with Bradford disabled.
+        val legacyJson = RecipeCodec.encode(frame, edit.copy(rawBradford = false), Decision(), catalog, anchorOverride = 1.5)
+        assertFalse(JSONObject(legacyJson).getJSONObject("settings").has("raw_bradford"))
+        val legacyReplayed = RecipeCodec.decodeAndReplay(legacyJson, frame, catalog)
+        assertFalse(legacyReplayed.rawBradford)
 
         val tmpDir = kotlin.io.path.createTempDirectory("fc-nat-store").toFile()
         try {
             val store = LibraryStore(tmpDir)
             assertEquals(edit, store.decodeEdit(JSONObject(store.encodeEdit(edit).toString())))
+            val offEdit = edit.copy(rawBradford = false)
+            assertFalse(store.decodeEdit(JSONObject(store.encodeEdit(offEdit).toString())).rawBradford)
+            val missingKey = JSONObject(store.encodeEdit(edit).toString()).apply { remove("rawBradford") }
+            assertTrue(store.decodeEdit(missingKey).rawBradford)
         } finally {
             tmpDir.deleteRecursively()
         }

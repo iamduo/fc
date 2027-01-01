@@ -106,9 +106,9 @@ class RawChromaTests(unittest.TestCase):
         self.assertNotIn('raw_chroma_clean', legacy['settings'])
         self.assertEqual(render(cfg, frozen=legacy['frozen'])[1], old_proof)
         self.assertEqual(render(cfg, frozen=new['frozen'])[1], proof)
-        self.assertEqual(render(cfg, mode='compare')[1], render(dict(cfg, material='neutral'))[1])
+        self.assertEqual(render(cfg, mode='compare')[1], render(dict(cfg, material='natural'))[1])
         self.assertEqual(render(dict(cfg, material='negative'), mode='compare')[1],
-                         render(dict(cfg, material='neutral'))[1])
+                         render(dict(cfg, material='natural'))[1])
 
     def test_legacy_sample_cache_uses_uncleaned_pixels_on_miss_and_hit(self):
         from research import library

@@ -136,7 +136,7 @@ def measure_frame_evidence(
     path = Path(source_path)
     is_raw = path.suffix.lower()[1:] in RAWS
     recipe = Recipe.parse(frozen) if frozen is not None else None
-    cfg = Settings.parse({'assist': not is_raw, 'raw_chroma_clean': is_raw, **settings_dict})
+    cfg = Settings.parse({'assist': not is_raw, 'raw_chroma_clean': is_raw, 'raw_bradford': is_raw, **settings_dict})
     decode = recipe.settings if recipe is not None else cfg
     daylight_gate = catalog.needs_daylight_gate(cfg.stock, cfg.one_light, is_raw)
     ph = load(

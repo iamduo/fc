@@ -459,7 +459,7 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
                                     drawCircle(palette.wellSignal, radius = 6.dp.toPx(), center = Offset(x, size.height * 0.5f))
                                 }
                                 Text(
-                                    if (compareMode == 1) "NEUTRAL  |  PRINT" else "LAB OFF  |  PRINT",
+                                    if (compareMode == 1) "NATURAL  |  PRINT" else "LAB OFF  |  PRINT",
                                     fontSize = 9.5.sp,
                                     fontFamily = FontFamily.Monospace,
                                     letterSpacing = 0.9.sp,

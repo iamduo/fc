@@ -7,8 +7,8 @@ struct GroupRequest: Identifiable {
 }
 
 private func orderedStocks() -> [Stock] {
-    let stocks = Catalog.shared.stocks
-    let nonNeutral = stocks.filter { $0.id != "neutral" }.sorted { a, b in
+    let stocks = Catalog.shared.stocks.filter { $0.id != "neutral" }
+    let nonNatural = stocks.filter { $0.id != "natural" }.sorted { a, b in
         let rank: (Stock) -> Int = { s in
             if let cat = s.underReviewCategory {
                 switch cat {
@@ -25,7 +25,7 @@ private func orderedStocks() -> [Stock] {
         let ra = rank(a), rb = rank(b)
         return ra != rb ? ra < rb : (stocks.firstIndex { $0.id == a.id } ?? 0) < (stocks.firstIndex { $0.id == b.id } ?? 0)
     }
-    return nonNeutral + stocks.filter { $0.id == "neutral" }
+    return nonNatural + stocks.filter { $0.id == "natural" }
 }
 
 private struct RollNameField: View {

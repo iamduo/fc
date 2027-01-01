@@ -249,7 +249,7 @@ struct Recipe: Codable {
                         wideTIFF: s.wide_tiff ?? false, oneLight: s.one_light == true ? true : nil,
                         autoExposure: automatic, rawExposure: base, rawProfileVersion: profileVersion,
                         rawChromaClean: frame.raw && s.raw_chroma_clean == true ? true : nil,
-                        rawBradford: s.raw_bradford == true ? true : nil,
+                        rawBradford: frame.raw && s.raw_bradford == true ? true : false,
                         lensShading: (s.lens_shading ?? 0.0) > 1e-4 ? s.lens_shading : nil,
                         paper: frame.stocks[index].overridePaper(s.paper),
                         slideView: frame.stocks[index].slide ? s.slide_view : nil,

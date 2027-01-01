@@ -116,7 +116,7 @@ struct Stock: Identifiable, Equatable {
         switch id {
         case "negative": return "negative"
         case "fp100c": return "instant"
-        case "original", "neutral": return id
+        case "original", "neutral", "natural": return id
         default:
             return negativeStocks.contains(where: { $0.0 == id }) ? "negative" : "reversal"
         }
@@ -127,6 +127,7 @@ struct Stock: Identifiable, Equatable {
         case "instant": return "Instant"
         case "original": return "Positive"
         case "neutral": return "sRGB"
+        case "natural": return "Natural 2D"
         default: return "Reversal"
         }
     }
@@ -143,7 +144,7 @@ struct Stock: Identifiable, Equatable {
         Stock(id: "kodachrome64", name: "Kodachrome 64", index: "64", shell: .init(red: 1, green: 0.52, blue: 0.26), stripe: .yellow),
         Stock(id: "fp100c", name: "FP-100C", index: "100C", shell: .init(red: 0.93, green: 0.92, blue: 0.88), stripe: .init(red: 0.12, green: 0.48, blue: 0.28)),
         Stock(id: "original", name: "Original 01", index: "01", shell: Field.gray(239), stripe: Field.orange),
-        Stock(id: "neutral", name: "Neutral", index: "—", shell: Field.silver, stripe: .white),
+        Stock(id: "natural", name: "Natural", index: "2D", shell: Field.silver, stripe: Field.orange),
         // Under Review
         Stock(id: "gold200", name: "Gold 200", index: "200", shell: .init(red: 1, green: 0.82, blue: 0.16), stripe: .init(red: 0.84, green: 0.18, blue: 0.12), underReview: true),
         Stock(id: "portra160", name: "Portra 160", index: "160", shell: .init(red: 0.98, green: 0.86, blue: 0.56), stripe: .init(red: 0.78, green: 0.42, blue: 0.18), underReview: true),

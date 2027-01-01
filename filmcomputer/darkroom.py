@@ -109,7 +109,7 @@ class Settings:
     bw_tone: str | None=None
     bw_split_soft: float | None=None
     bw_split_hard: float | None=None
-    raw_bradford: bool=False
+    raw_bradford: bool=True
     lens_shading: float=0.0
     # Input setting for new RAWs. The older bayer_chroma_clean field belongs
     # to the negative stock revision and must keep its original hash semantics.
@@ -533,7 +533,7 @@ class Recipe:
         # Recipes saved before cinestill800t-v6 omit highlight_recovery -> False.
         cfg=Settings.parse({'wide_tiff':False,'auto_exposure':True,'raw_exposure':'linear','raw_profile_version':1,
                             'highlight_recovery':False,'asymmetric_dir':False,'two_pop_grain':False,'bayer_chroma_clean':False,
-                            'raw_chroma_clean':False,
+                            'raw_chroma_clean':False,'raw_bradford':False,
                             'area_grain':saved.get('stock_grain',False) and not saved.get('virtual'),**saved})
         if d['schema'] == scan_mod.SCHEMA_V2:
             _check(scan_mod.supports_scan(cfg.material, cfg.slide_view),
@@ -640,8 +640,8 @@ class Darkroom:
                              bayer_chroma_clean=clean and settings.use_bayer_chroma_clean,
                              raw_chroma_clean=clean and (settings.raw_chroma_clean or not settings.use_bayer_chroma_clean),
                              raw_bradford=rb,lens_shading=ls)
-        elif settings.raw_chroma_clean:
-            settings=replace(settings,raw_chroma_clean=False)
+        elif settings.raw_chroma_clean or settings.raw_bradford:
+            settings=replace(settings,raw_chroma_clean=False,raw_bradford=False)
         # Meter the selected stock before any intentional lens filter.
         # Keep the identical recommendation across a filter A/B.
         if settings.one_light and self.photo.info.get('latitude')!='raw':
@@ -678,11 +678,11 @@ class Darkroom:
         return Recipe(self.photo.digest,settings.renderer_for(wb),self.photo.anchor,settings,delta,evidence,wb)
 
     def comparisons(self,cfg):
-        for label,film,assist in (('A','neutral',False),('B',cfg.material,False),
-                                  ('C','neutral',True),('D',cfg.material,True)):
+        for label,film,assist in (('A','natural',False),('B',cfg.material,False),
+                                  ('C','natural',True),('D',cfg.material,True)):
             yield label,self.resolve(replace(cfg,material=film,assist=assist,
-                                             stock_variant=cfg.stock_variant if film!='neutral' else None,
-                                             virtual=cfg.virtual if film!='neutral' else None))
+                                             stock_variant=cfg.stock_variant if film!='natural' else None,
+                                             virtual=cfg.virtual if film!='natural' else None))
 
 def export(recipe, photo, path, *, edge=0, output_edge=0, jpeg_quality=96, preserve_metadata=True,
            replace_output=False, accelerated=False, sidecar=True):

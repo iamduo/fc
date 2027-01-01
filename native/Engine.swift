@@ -84,8 +84,9 @@ struct Edit: Codable, Equatable {
     var raw_profile_version: Int?
     // Only new RAW edits opt in. A missing key preserves the old stock-specific behavior.
     var raw_chroma_clean: Bool?
+    // Missing in pre-default saved edits; defaults to on for RAWs unless explicitly false (or replayed from a legacy recipe).
     var raw_bradford: Bool? = nil
-    var rawBradford: Bool { raw_bradford == true }
+    var rawBradford: Bool { raw_bradford != false }
     var lens_shading: Double? = nil
     var lensShading: Double { max(0.0, min(1.0, lens_shading ?? 0.0)) }
     var isDigital: Bool { material == "neutral" || material == "natural" }
@@ -110,6 +111,7 @@ struct Edit: Codable, Equatable {
         self.raw_exposure = raw ? .camera : nil
         self.raw_profile_version = raw ? RAWExposure.currentProfileVersion : nil
         self.raw_chroma_clean = raw ? true : nil
+        self.raw_bradford = raw ? true : nil
         if raw && material == "reversal" { inactiveAssist = false }
         self.intent = intent
         self.slide_view = material == "reversal" ? "lightbox" : nil
@@ -305,7 +307,7 @@ struct Edit: Codable, Equatable {
         // The worker defaults a missing key to the new RAW policy. Even snapshots
         // predating raw_exposure must send an explicit legacy value in transit.
         settings["raw_chroma_clean"] = raw_chroma_clean ?? false
-        if raw_bradford == true { settings["raw_bradford"] = true } else { settings.removeValue(forKey: "raw_bradford") }
+        settings["raw_bradford"] = rawBradford
         let ls = lensShading
         if ls > 1e-4 { settings["lens_shading"] = (ls * 1000).rounded() / 1000 } else { settings.removeValue(forKey: "lens_shading") }
         if !isDigital {
@@ -422,7 +424,7 @@ let labDirectory: URL = {
     }
     return root.deletingLastPathComponent().appendingPathComponent("pocketlab/.pocketlab-local")
 }()
-let films = [("neutral","Neutral"),("natural","Natural"),("negative","Color negative"),("reversal","Reversal"),("instant","Instant"),("original","Original")]
+let films = [("natural","Natural"),("negative","Color negative"),("reversal","Reversal"),("instant","Instant"),("original","Original")]
 let negativeStocks = [
     ("portra400","Portra 400"),("cinestill800t","CineStill 800T"),
     ("pro400h","Pro 400H"),("ektar100","Ektar 100"),
@@ -1964,7 +1966,7 @@ struct Inspection {
             detailOrigin=["proof","unassisted"].contains(mode) ? mode : "current"
             zoom=max(zoom,inspection.minimum)
         }
-        if value=="compare" && edit.material=="neutral" {error="Select a film before comparing it with Neutral.";return}
+        if value=="compare" && edit.isDigital {error="Select a film before comparing it with Natural.";return}
         if value=="strips" && edit.locks.contains("film_ev") {error="Unlock film exposure to compare test strips.";return}
         picking=false;mode=value;update()
     }
@@ -1976,7 +1978,7 @@ struct Inspection {
         previous.scans = edit.scans
         if edit != active.edit { remember(frozen: previous == edit ? active.frozen : nil) }
         fileSaved=nil
-        if mode=="proof" || mode=="strips" || (mode=="compare" && edit.material=="neutral") {mode="current"}
+        if mode=="proof" || mode=="strips" || (mode=="compare" && edit.isDigital) {mode="current"}
         if mode=="unassisted" && edit.assist {mode="current"}
         if slow && grouping && ["current", "unassisted"].contains(mode) {
             let dragEdge = (engine.usesMetalPreview && edit.stock_variant == nil && edit.activeScan?.hasDetail != true) ? 1160 : 800
@@ -2007,7 +2009,7 @@ struct Inspection {
     }
     func setRAWBradford(_ enabled: Bool) {
         guard isRaw, !exporting, enabled != edit.rawBradford else { return }
-        edit.raw_bradford = enabled ? true : nil
+        edit.raw_bradford = enabled
         changed()
     }
     func setLensShading(_ amount: Double) {
@@ -2160,6 +2162,7 @@ struct Inspection {
                 if request["mode"] as? String=="load",let s=reply["settings"] {
                     var loaded=try JSONDecoder().decode(Edit.self,from:JSONSerialization.data(withJSONObject:s))
                     loaded.finish_scale = 1
+                    if loaded.raw_bradford == nil { loaded.raw_bradford = false }
                     if let active = loaded.activeScan {
                         loaded.storeScan(active)
                     }

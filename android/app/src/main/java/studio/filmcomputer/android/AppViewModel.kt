@@ -611,7 +611,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     suspend fun renderCompareTarget(frame: Frame, edit: Edit, neutral: Boolean) {
         val cat = catalog ?: return
         val target = if (neutral) {
-            edit.copy(index = cat.indexOfStock("neutral"), assisted = false, lensFilter = null, filter81c = false, virtual = null)
+            val baseIndex = cat.stocks.indexOfFirst { it.id == "natural" }.takeIf { it >= 0 } ?: cat.indexOfStock("neutral")
+            edit.copy(index = baseIndex, assisted = false, lensFilter = null, filter81c = false, virtual = null)
         } else edit.copy(assisted = false)
         val bmp = engine.renderPreview(frame, target, Decision(), maxEdge = 1080, applyCrop = true)
         if ((route as? Route.Develop)?.frameId == frame.id) {
@@ -1454,7 +1455,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 val aspectTag = "${shotAspect.w}x${shotAspect.h}"
                 val stem = "FC_${ts}_${aspectTag}_${stock.id}"
                 // A new shot gets the current input default even with a saved camera rig.
-                val captureEdit = shotEdit.copy(rawChromaClean = isRaw)
+                val captureEdit = shotEdit.copy(rawChromaClean = isRaw, rawBradford = isRaw && shotEdit.rawBradford)
 
                 if (!shotCombo.keepRaw) {
                     // HEIC-only mode: develop spectral print from the temporary capture, save print only, discard temp RAW.

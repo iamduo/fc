@@ -15,6 +15,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from functools import lru_cache
 import hashlib
+import math
 from pathlib import Path
 import numpy as np
 import rawpy
@@ -196,6 +197,10 @@ class DNGColorInfo:
 
     def bradford_recommended(self) -> bool:
         """True when DNG Bradford beats single-matrix LibRaw cleanly."""
+        if not math.isfinite(self.cct) or not math.isfinite(self.duv):
+            return False
+        if self.cct < 1500.0 or self.cct > 25000.0 or abs(self.duv) > 0.05:
+            return False
         if not self.dual_illuminant or self.cal_kelvin_range is None:
             return True
         _, hi_k = self.cal_kelvin_range
@@ -265,10 +270,28 @@ def subifd_zero_black_fix(path: str | Path, raw_obj) -> int | None:
     return int(round(tag_bl)) if tag_bl > 64.0 else None
 
 
+def _is_placeholder_cm(cm: np.ndarray) -> bool:
+    if cm.shape != (3, 3) or not np.isfinite(cm).all():
+        return True
+    off = np.abs(cm - np.diag(np.diag(cm)))
+    if float(np.max(off)) < 0.015:
+        return True
+    return abs(float(np.linalg.det(cm))) < 1e-6
+
+
+def _combine_dng_matrix(cm: np.ndarray, cc: np.ndarray | None, ab: np.ndarray | None) -> np.ndarray:
+    out = np.asarray(cm, dtype=np.float64)
+    if cc is not None and cc.shape == (3, 3) and np.isfinite(cc).all() and abs(float(np.linalg.det(cc))) > 1e-6:
+        out = cc @ out
+    if ab is not None and ab.size >= 3 and np.isfinite(ab[:3]).all() and np.all(ab[:3] > 1e-4):
+        out = np.diag(ab[:3]) @ out
+    return out
+
+
 def inspect_dng_color(path: str | Path) -> DNGColorInfo | None:
     """Extract public DNG 1.6 ColorMatrix1/2 & solve scene (CCT, Duv) + Bradford Cam->Rec.2020."""
     path = Path(path)
-    cm1 = cm2 = asn = None
+    cm1 = cm2 = cc1 = cc2 = ab = asn = None
     ci1 = 21
     ci2 = None
     make = model = lens = ''
@@ -285,6 +308,12 @@ def inspect_dng_color(path: str | Path) -> DNGColorInfo | None:
                     cm1 = _read_rat9(pg.tags[50721])
                 if 50722 in pg.tags:
                     cm2 = _read_rat9(pg.tags[50722])
+                if 50723 in pg.tags:
+                    cc1 = _read_rat9(pg.tags[50723])
+                if 50724 in pg.tags:
+                    cc2 = _read_rat9(pg.tags[50724])
+                if 50727 in pg.tags:
+                    ab = _read_rat3(pg.tags[50727])
                 if 50778 in pg.tags:
                     ci1 = int(pg.tags[50778].value)
                 if 50779 in pg.tags:
@@ -308,45 +337,54 @@ def inspect_dng_color(path: str | Path) -> DNGColorInfo | None:
         except Exception:
             pass
 
-    if cm1 is None:
+    if cm1 is None or _is_placeholder_cm(cm1):
         return None
 
-    with rawpy.imread(str(path)) as r:
-        cwb = np.asarray(r.camera_whitebalance[:3], dtype=np.float64)
+    if asn is not None and np.all(asn > 1e-6):
+        cwb = 1.0 / np.maximum(asn, 1e-9)
         cwb = cwb / max(cwb[1], 1e-9)
-        if asn is None:
+    else:
+        with rawpy.imread(str(path)) as r:
+            cwb = np.asarray(r.camera_whitebalance[:3], dtype=np.float64)
+            cwb = cwb / max(cwb[1], 1e-9)
             asn = 1.0 / np.maximum(cwb, 1e-9)
 
-    dual = cm2 is not None and ci2 is not None
+    dual = cm2 is not None and ci2 is not None and not _is_placeholder_cm(cm2)
+    cm1_eff = _combine_dng_matrix(cm1, cc1, ab)
     interp_w = None
     cal_range = None
     if dual:
+        cm2_eff = _combine_dng_matrix(cm2, cc2, ab)
         k1 = DNG_ILLUMINANT_K.get(ci1, 2856.0)
         k2 = DNG_ILLUMINANT_K.get(ci2, 6504.0)
         cal_range = (min(k1, k2), max(k1, k2))
         m1, m2 = 1e6 / k1, 1e6 / k2
         if m1 > m2:
             m1, m2 = m2, m1
-            cm1, cm2 = cm2, cm1
+            cm1_eff, cm2_eff = cm2_eff, cm1_eff
         cct = 5000.0
         duv = 0.0
         for _ in range(12):
             m = 1e6 / max(cct, 1000.0)
             interp_w = float(np.clip((m - m1) / max(m2 - m1, 1e-6), 0.0, 1.0))
-            cm = (1.0 - interp_w) * cm1 + interp_w * cm2
+            cm = (1.0 - interp_w) * cm1_eff + interp_w * cm2_eff
             xyz_w = np.linalg.solve(cm, asn)
             u, v = xyz_to_uv(xyz_w)
             cct, duv = uv_to_cct_tint(u, v)
     else:
-        cm = cm1
+        cm = cm1_eff
         xyz_w = np.linalg.solve(cm, asn)
         u, v = xyz_to_uv(xyz_w)
         cct, duv = uv_to_cct_tint(u, v)
 
+    if not math.isfinite(xyz_w[1]) or xyz_w[1] <= 1e-9:
+        return None
     xyz_w_norm = xyz_w / max(xyz_w[1], 1e-12)
     m_wb_to_xyz_scene = np.linalg.solve(cm, np.diag(asn)) / max(xyz_w[1], 1e-12)
     m_wb_to_xyz65 = bradford_adapt(xyz_w_norm, XYZ_D65) @ m_wb_to_xyz_scene
     m_wb_to_rec2020 = XYZ_TO_REC2020 @ m_wb_to_xyz65
+    if not np.isfinite(m_wb_to_rec2020).all() or float(np.max(np.abs(m_wb_to_rec2020.sum(axis=1) - 1.0))) > 0.05:
+        return None
 
     return DNGColorInfo(
         make=make,

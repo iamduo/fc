@@ -19,6 +19,7 @@ from filmcomputer import (
     lens_shading,
     material,
     natural,
+    partial_highlight,
     photo,
     raw_color,
 )
@@ -112,6 +113,176 @@ class CleanRoomHNCSColorTests(unittest.TestCase):
         # Below cal_hi + 600 K, D50-capped dual-illuminant tungsten IS recommended
         d50_tungsten = raw_color.DNGColorInfo(cct=3000.0, cal_kelvin_range=(2856.0, 5000.0), **base_kw)
         self.assertTrue(d50_tungsten.bradford_recommended())
+
+        # Out-of-locus Duv (> 0.05) or extreme CCT (< 1500 K or > 25000 K) is rejected
+        bad_duv = raw_color.DNGColorInfo(cct=5500.0, cal_kelvin_range=(2856.0, 6504.0), **{**base_kw, 'duv': 0.091})
+        self.assertFalse(bad_duv.bradford_recommended())
+        bad_cct = raw_color.DNGColorInfo(cct=1200.0, cal_kelvin_range=(2856.0, 6504.0), **base_kw)
+        self.assertFalse(bad_cct.bradford_recommended())
+
+    def test_placeholder_cm_rejection_and_dng16_ab_cc_cm_composition(self):
+        # Placeholder identity / near-diagonal ColorMatrix1 must be rejected
+        self.assertTrue(raw_color._is_placeholder_cm(np.eye(3)))
+        self.assertTrue(raw_color._is_placeholder_cm(np.diag([0.9, 1.0, 1.1])))
+
+        cm1 = np.array([[0.72, -0.21, -0.05], [-0.45, 1.24, 0.23], [-0.08, 0.19, 0.68]], dtype=np.float64)
+        self.assertFalse(raw_color._is_placeholder_cm(cm1))
+
+        # DNG 1.6 Section 6: XYZtoCamera = diag(AnalogBalance) @ CameraCalibration @ ColorMatrix
+        cc1 = np.array([[1.02, 0.01, 0.0], [0.0, 0.99, 0.0], [0.0, -0.01, 1.03]], dtype=np.float64)
+        ab = np.array([1.05, 1.0, 0.94], dtype=np.float64)
+        combined = raw_color._combine_dng_matrix(cm1, cc1, ab)
+        expected = np.diag(ab) @ cc1 @ cm1
+        np.testing.assert_allclose(combined, expected, atol=1e-12)
+
+        # Build two synthetic DNG headers: one with placeholder CM1=I (rejected), one with valid CM1+CC1+AB (accepted)
+        def write_dng_tags(path: Path, cm: np.ndarray, cc: np.ndarray | None, ab_vec: np.ndarray | None,
+                           as_shot: np.ndarray) -> None:
+            def pack_srats(vals):
+                b = bytearray()
+                for v in vals:
+                    b += struct.pack('<ii', int(round(v * 10000)), 10000)
+                return bytes(b)
+
+            def pack_rats(vals):
+                b = bytearray()
+                for v in vals:
+                    b += struct.pack('<II', int(round(v * 10000)), 10000)
+                return bytes(b)
+
+            tags = [
+                (50721, 10, 9, pack_srats(cm.ravel())),          # ColorMatrix1 (SRATIONAL)
+                (50728, 5, 3, pack_rats(as_shot.ravel())),       # AsShotNeutral (RATIONAL)
+            ]
+            if cc is not None:
+                tags.append((50723, 10, 9, pack_srats(cc.ravel())))  # CameraCalibration1
+            if ab_vec is not None:
+                tags.append((50727, 5, 3, pack_rats(ab_vec.ravel())))  # AnalogBalance
+            tags.append((50778, 3, 1, None))  # CalibrationIlluminant1 = 21 (D65)
+            tags.sort(key=lambda t: t[0])
+
+            ifd_size = 2 + len(tags) * 12 + 4
+            cursor = 8 + ifd_size
+            out = bytearray(struct.pack('<2sHI', b'II', 42, 8))
+            out += struct.pack('<H', len(tags))
+            blobs = bytearray()
+            for tag, typ, cnt, blob in tags:
+                if blob is None:
+                    out += struct.pack('<HHII', tag, typ, cnt, 21)
+                else:
+                    out += struct.pack('<HHII', tag, typ, cnt, cursor)
+                    blobs += blob
+                    cursor += len(blob)
+            out += struct.pack('<I', 0)
+            out += blobs
+            path.write_bytes(bytes(out))
+
+        with tempfile.TemporaryDirectory() as td:
+            tdp = Path(td)
+            p_bad = tdp / 'placeholder.dng'
+            write_dng_tags(p_bad, np.eye(3), None, None, np.array([0.5, 1.0, 0.7]))
+            self.assertIsNone(raw_color.inspect_dng_color(p_bad))
+
+            # Neutral under D65 with combined matrix -> white point recovers ~6504 K, Duv ~0
+            as_shot_d65 = expected @ raw_color.XYZ_D65
+            as_shot_d65 /= as_shot_d65[1]
+            p_ok = tdp / 'dng16_ab_cc.dng'
+            write_dng_tags(p_ok, cm1, cc1, ab, as_shot_d65)
+            info = raw_color.inspect_dng_color(p_ok)
+            self.assertIsNotNone(info)
+            assert info is not None
+            self.assertTrue(info.bradford_recommended())
+            self.assertAlmostEqual(info.cct, 6504.0, delta=15.0)
+            # CIE D65 daylight sits +0.00321 Duv above the Planckian blackbody locus.
+            self.assertAlmostEqual(info.duv, 0.00321, delta=0.001)
+            # Neutral white-balanced camera pixel [1,1,1] maps to exact D65 [1,1,1] in Rec.2020
+            # (within 5e-4 quantization of 1/10000 TIFF RATIONALs in this synthetic fixture).
+            np.testing.assert_allclose(info.cam_wb_to_rec2020 @ np.ones(3), np.ones(3), atol=5e-4)
+
+            # Verify C++ RawColor.hpp produces identical rejection & matrix
+            repo = Path(__file__).resolve().parent.parent
+            cpp_src = tdp / 'check_rawcolor.cpp'
+            cpp_bin = tdp / 'check_rawcolor'
+            cpp_src.write_text(r'''
+#include <cstdio>
+#include "filmcomputer/RawColor.hpp"
+int main(int argc, char **argv) {
+    fc::rawcolor::DngTags badTags{};
+    fc::rawcolor::parseDngTags(argv[1], badTags);
+    auto bad = fc::rawcolor::solveDngColor(badTags, nullptr);
+    if (bad.valid) return 10;
+    fc::rawcolor::DngTags okTags{};
+    if (!fc::rawcolor::parseDngTags(argv[2], okTags)) return 12;
+    auto ok = fc::rawcolor::solveDngColor(okTags, nullptr);
+    if (!ok.valid || !ok.bradfordRecommended()) return 11;
+    printf("%.6f %.6f\n", ok.cct, ok.duv);
+    for (int i = 0; i < 9; ++i) printf("%.8f%c", ok.camWbToRec2020[i], i == 8 ? '\n' : ' ');
+    return 0;
+}
+''')
+            subprocess.run(['clang++', '-std=c++17', '-O2', f'-I{repo}', str(cpp_src), '-o', str(cpp_bin)], check=True)
+            res = subprocess.run([str(cpp_bin), str(p_bad), str(p_ok)], check=True, capture_output=True, text=True)
+            lines = res.stdout.strip().splitlines()
+            cpp_cct, cpp_duv = map(float, lines[0].split())
+            cpp_mat = np.array([float(x) for x in lines[1].split()], dtype=np.float64).reshape(3, 3)
+            self.assertAlmostEqual(cpp_cct, info.cct, delta=0.5)
+            self.assertAlmostEqual(cpp_duv, info.duv, delta=1e-4)
+            np.testing.assert_allclose(cpp_mat, info.cam_wb_to_rec2020, atol=1e-5)
+
+    def test_raw_bradford_default_on_legacy_recipe_replay_and_partial_highlight_matrix(self):
+        # Default-ON for fresh Settings; legacy Recipe omitting raw_bradford replays as False
+        self.assertTrue(darkroom.Settings().raw_bradford)
+        with tempfile.TemporaryDirectory() as td:
+            tdp = Path(td)
+            src = tdp / 'patch.png'
+            photo.write_image(src, np.full((16, 16, 3), 0.25, dtype=np.float32))
+            p = photo.load(src)
+            room = darkroom.Darkroom(p)
+            rec = room.resolve(darkroom.Settings(material='natural', assist=False))
+            # Non-RAW always clears raw_bradford
+            self.assertFalse(rec.settings.raw_bradford)
+            legacy_dict = rec.as_dict()
+            legacy_dict['settings'].pop('raw_bradford', None)
+            self.assertFalse(darkroom.Recipe.parse(legacy_dict).settings.raw_bradford)
+
+        # PartialHighlight with explicit Bradford matrix routes the Bradford matrix into
+        # PartialHighlight.hpp without modifying hashed PartialHighlight.hpp / partial_highlight.cpp.
+        h, w = 32, 32
+        pat = np.array([[0, 1], [1, 2]], dtype=np.uint8)
+        rc = np.tile(pat, (h // 2, w // 2))
+        rv = np.zeros((h, w), dtype=np.uint16)
+        # Background unclipped warm emitter ramp (high R/G ratio) + clipped-R core tile
+        # (R clipped at 16383 while G & B stay unclipped -> recovered R > 1.0 triggers recovery).
+        rv[rc == 0] = 12000
+        rv[rc == 1] = 3000
+        rv[rc == 2] = 1500
+        rv[10:22, 10:22][rc[10:22, 10:22] == 0] = 16383
+        rv[10:22, 10:22][rc[10:22, 10:22] == 1] = 12000
+        rv[10:22, 10:22][rc[10:22, 10:22] == 2] = 6000
+
+        class MockRaw:
+            num_colors = 3
+            raw_image_visible = rv
+            raw_pattern = pat
+            raw_colors_visible = rc
+            black_level_per_channel = [0, 0, 0, 0]
+            white_level = 16383
+            camera_white_level_per_channel = [16383, 16383, 16383, 16383]
+            color_matrix = np.eye(3, 4, dtype=np.float32)
+            rgb_xyz_matrix = np.eye(4, 3, dtype=np.float32)
+            camera_whitebalance = [2.0, 1.0, 1.5, 1.0]
+            daylight_whitebalance = [2.0, 1.0, 1.5, 1.0]
+            class sizes:
+                flip = 0
+
+        brad = np.array([[0.86, 0.11, 0.03], [0.05, 0.92, 0.03], [0.02, 0.06, 0.92]], dtype=np.float64)
+        a = np.full((h, w, 3), 0.5, dtype=np.float32)
+        b = np.full((h, w, 3), 0.5, dtype=np.float32)
+        ok_a = partial_highlight.apply_raw_inplace(MockRaw(), a, use_daylight=False, bradford_mat=brad)
+        ok_b = partial_highlight.apply_raw_inplace(MockRaw(), b, use_daylight=False, bradford_mat=None)
+        self.assertTrue(ok_a)
+        self.assertTrue(ok_b)
+        self.assertGreater(float(np.max(np.abs(a - b))), 1e-3)
 
     def test_subifd_black_level_fix_triggers_only_when_libraw_zero(self):
         with tempfile.TemporaryDirectory() as td:

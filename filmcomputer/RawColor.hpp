@@ -61,6 +61,12 @@ struct DngTags {
     bool hasCM2 = false;
     double cm1[9]{};
     double cm2[9]{};
+    bool hasCC1 = false;
+    bool hasCC2 = false;
+    double cc1[9]{1,0,0, 0,1,0, 0,0,1};
+    double cc2[9]{1,0,0, 0,1,0, 0,0,1};
+    bool hasAnalogBalance = false;
+    double analogBalance[3]{1.0, 1.0, 1.0};
     int ci1 = 21;
     int ci2 = 0;
     bool hasCI2 = false;
@@ -83,6 +89,7 @@ struct DngColorSolution {
 
     bool bradfordRecommended() const {
         if (!valid) return false;
+        if (cct < 1500.0 || cct > 25000.0 || std::abs(duv) > 0.05) return false;
         if (!dualIlluminant || calHiK <= 0.0) return true;
         return cct <= calHiK + 600.0;
     }
@@ -393,6 +400,25 @@ class TiffReader {
                     for (int k = 0; k < 9; ++k) tags.cm2[k] = v[k];
                     tags.hasCM2 = true;
                 }
+            } else if (tag == 50723 && count == 9 && !tags.hasCC1) {
+                std::vector<double> v;
+                if (readDoubles(type, 9, valOff, v) && v.size() == 9) {
+                    for (int k = 0; k < 9; ++k) tags.cc1[k] = v[k];
+                    tags.hasCC1 = true;
+                }
+            } else if (tag == 50724 && count == 9 && !tags.hasCC2) {
+                std::vector<double> v;
+                if (readDoubles(type, 9, valOff, v) && v.size() == 9) {
+                    for (int k = 0; k < 9; ++k) tags.cc2[k] = v[k];
+                    tags.hasCC2 = true;
+                }
+            } else if (tag == 50727 && count == 3 && !tags.hasAnalogBalance) {
+                std::vector<double> v;
+                if (readDoubles(type, 3, valOff, v) && v.size() == 3 &&
+                    v[0] > 1e-4 && v[1] > 1e-4 && v[2] > 1e-4) {
+                    for (int k = 0; k < 3; ++k) tags.analogBalance[k] = v[k];
+                    tags.hasAnalogBalance = true;
+                }
             } else if (tag == 50778) {
                 std::vector<double> v;
                 if (readDoubles(type, 1, valOff, v) && !v.empty()) tags.ci1 = int(v[0]);
@@ -489,16 +515,43 @@ static inline DngColorSolution solveDngColor(const DngTags &tags, const float ca
         return sol;
     }
 
+    auto isPlaceholderCM = [](const double m[9]) -> bool {
+        double maxOff = 0.0;
+        for (int r = 0; r < 3; ++r) {
+            for (int c = 0; c < 3; ++c) {
+                if (!std::isfinite(m[3*r + c])) return true;
+                if (r != c) maxOff = std::max(maxOff, std::abs(m[3*r + c]));
+            }
+        }
+        return maxOff < 0.015;
+    };
+    if (isPlaceholderCM(tags.cm1)) return sol;
+
+    // Combine DNG 1.6 XYZ_to_Camera = diag(AnalogBalance) * CameraCalibration_i * ColorMatrix_i.
+    auto combineDngMat = [&](const double rawCm[9], bool hasCC, const double cc[9], double out[9]) {
+        double tmp[9];
+        double ccInvCheck[9];
+        if (hasCC && detail::inv3x3(cc, ccInvCheck)) {
+            detail::mul3x3(cc, rawCm, tmp);
+        } else {
+            std::memcpy(tmp, rawCm, sizeof(tmp));
+        }
+        for (int r = 0; r < 3; ++r) {
+            double ab = tags.hasAnalogBalance ? tags.analogBalance[r] : 1.0;
+            for (int c = 0; c < 3; ++c) out[3*r + c] = ab * tmp[3*r + c];
+        }
+    };
+
     double cm1[9], cm2[9], cm[9], cmInv[9];
-    std::memcpy(cm1, tags.cm1, sizeof(cm1));
-    bool dual = tags.hasCM2 && tags.hasCI2;
+    combineDngMat(tags.cm1, tags.hasCC1, tags.cc1, cm1);
+    bool dual = tags.hasCM2 && tags.hasCI2 && !isPlaceholderCM(tags.cm2);
     sol.dualIlluminant = dual;
 
     double cct = 5000.0, duv = 0.0;
     double xyzW[3] = {0.95047, 1.0, 1.08883};
 
     if (dual) {
-        std::memcpy(cm2, tags.cm2, sizeof(cm2));
+        combineDngMat(tags.cm2, tags.hasCC2, tags.cc2, cm2);
         double k1 = detail::dngIlluminantK(tags.ci1);
         double k2 = detail::dngIlluminantK(tags.ci2);
         sol.calLoK = std::min(k1, k2);
@@ -551,6 +604,12 @@ static inline DngColorSolution solveDngColor(const DngTags &tags, const float ca
         if (!std::isfinite(mRec[k])) return sol;
         sol.camWbToRec2020[k] = float(mRec[k]);
     }
+    // Sanity check: white-balanced neutral [1, 1, 1] must stay near [1, 1, 1] in Rec.2020.
+    for (int r = 0; r < 3; ++r) {
+        double rs = mRec[3*r] + mRec[3*r + 1] + mRec[3*r + 2];
+        if (!std::isfinite(rs) || std::abs(rs - 1.0) > 0.05) return sol;
+    }
+    if (!std::isfinite(cct) || !std::isfinite(duv)) return sol;
     sol.cct = cct;
     sol.duv = duv;
     sol.valid = true;

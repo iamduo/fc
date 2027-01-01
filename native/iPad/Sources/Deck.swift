@@ -1514,23 +1514,6 @@ struct StockList: View {
                 savedStocks = VirtualStock.library(.standard)
                 if session.stock.isUnderReview { showUnderReview = true }
             }
-            if let index = stocks.firstIndex(where: { $0.id == "neutral" }) {
-                let active = activeIndex == index
-                OpticalHairline()
-                Button { choose(index) } label: {
-                    HStack(spacing: 12) {
-                        thumbnail(stocks[index], size: CGSize(width: 72, height: 44), active: active, palette: p)
-                        OpticalCompactRebateBadge(chemistry: "RAW", speed: "00", active: active)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Neutral").font(.system(size: 15, weight: .medium))
-                            Text("sRGB linear proof").font(.caption.monospaced()).foregroundStyle(p.inkSecondary)
-                        }
-                        Spacer()
-                        if active { Image(systemName: "checkmark").font(.caption.bold()) }
-                    }.foregroundStyle(active ? p.signal : p.ink).contentShape(Rectangle())
-                }.accessibilityIdentifier("neutral")
-                    .accessibilityAddTraits(active ? .isSelected : [])
-            }
             if let index = stocks.firstIndex(where: { $0.id == "natural" }) {
                 let active = activeIndex == index
                 OpticalHairline()

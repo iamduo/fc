@@ -608,7 +608,9 @@ static void applyBayerChromaClean(LibRaw &raw, bool daylightGate) {
 
 // Build the deterministic partial-clipping map from an unpacked LibRaw decoder.
 // Uses rawdata (immutable across dcraw_process) so it matches rawpy bit-for-bit.
-static shared_ptr<fc::partial::Map> buildPartialMap(LibRaw &raw, bool daylightGate, const uint16_t **outVisible) {
+static shared_ptr<fc::partial::Map> buildPartialMap(LibRaw &raw, bool daylightGate,
+                                                    const float *bradfordMat,
+                                                    const uint16_t **outVisible) {
     *outVisible = nullptr;
     const auto &rd = raw.imgdata.rawdata;
     if (!rd.raw_image || raw.imgdata.idata.colors != 3) return nullptr;
@@ -652,7 +654,15 @@ static shared_ptr<fc::partial::Map> buildPartialMap(LibRaw &raw, bool daylightGa
         wb[i] = daylightGate ? col.pre_mul[i]
                              : (col.cam_mul[0] > 1e-5f ? col.cam_mul[i] : col.pre_mul[i]);
     }
-    if (!fc::partial::computeRec2020Matrix(cm, cxyz, wb, spec.matrix)) return nullptr;
+    if (bradfordMat) {
+        double wmax = max({double(wb[0]), double(wb[1]), double(wb[2])});
+        if (!(wmax > 1e-6) || !(wb[0] > 0.f && wb[1] > 0.f && wb[2] > 0.f)) return nullptr;
+        for (int i = 0; i < 3; ++i)
+            for (int j = 0; j < 3; ++j)
+                spec.matrix[i][j] = float(double(bradfordMat[i * 3 + j]) * (double(wb[j]) / wmax));
+    } else if (!fc::partial::computeRec2020Matrix(cm, cxyz, wb, spec.matrix)) {
+        return nullptr;
+    }
 
     auto result = make_shared<fc::partial::Map>(fc::partial::buildMap(visible, spec));
     if (!result->hasClipped) return nullptr;
@@ -811,7 +821,7 @@ static int decodeRaw(const char *path, int previewEdge, int oneLight,
         shared_ptr<fc::partial::Map> partialMap;
         const uint16_t *rawVisible = nullptr;
         if (!recovery && highlightRecovery) {
-            partialMap = buildPartialMap(*raw, oneLight != 0, &rawVisible);
+            partialMap = buildPartialMap(*raw, oneLight != 0, useBradford ? dngSol.camWbToRec2020 : nullptr, &rawVisible);
         }
         // rawpy applies postprocessing options after identification and
         // unpacking. Earlier camera-WB selection changes the input matrix

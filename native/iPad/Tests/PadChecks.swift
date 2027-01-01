@@ -6047,8 +6047,10 @@ import XCTest
             XCTAssertEqual(Session(frame, savedData: try JSONEncoder().encode(edit)).edit, edit)
         }
 
-        // 2. Opt-in rawBradford and lensShading round-trip on RAW Frame without bumping rawProfileVersion.
+        // 2. Default-ON rawBradford, explicit opt-out persistence, legacy recipe replay, and lensShading round-trip without bumping rawProfileVersion.
         XCTAssertEqual(RAWExposure.currentProfileVersion, 2)
+        XCTAssertTrue(Edit.fresh(raw: true).useRawBradford)
+        XCTAssertTrue(Edit().useRawBradford)
         let rawFrame = Frame(id: frame.id, name: "SyntheticRaw", file: "source.dng",
                              width: frame.width, height: frame.height, anchor: 0, example: false)
         var rawEdit = Edit(rawBradford: true, lensShading: 0.65, index: natIdx, assisted: false)
@@ -6063,5 +6065,24 @@ import XCTest
         XCTAssertEqual(rawReplayed.rawBradford, true)
         XCTAssertEqual(rawReplayed.lensShading ?? 0, 0.65, accuracy: 1e-4)
         XCTAssertEqual(rawReplayed.rawProfileVersion, 2)
+
+        // Explicit opt-out persists across saved sessions.
+        var offEdit = Edit.fresh(raw: true)
+        offEdit.rawBradford = false
+        let offSession = Session(rawFrame, savedData: try JSONEncoder().encode(offEdit))
+        XCTAssertEqual(offSession.edit.rawBradford, false)
+        XCTAssertFalse(offSession.edit.useRawBradford)
+
+        // Legacy recipe omitting raw_bradford replays with Bradford disabled.
+        let legacyRecipe = Recipe(rawFrame, edit: offEdit, decision: Decision())
+        XCTAssertNil(legacyRecipe.settings.raw_bradford)
+        let legacyDecoded = try JSONDecoder().decode(Recipe.self, from: JSONEncoder().encode(legacyRecipe))
+        let legacyReplayed = try legacyDecoded.replay(on: rawFrame)
+        XCTAssertEqual(legacyReplayed.rawBradford, false)
+        XCTAssertFalse(legacyReplayed.useRawBradford)
+
+        // Compare baseline resolves to Natural rather than hidden Neutral.
+        let compareSession = Session(frame)
+        XCTAssertEqual(compareSession.baseline.edit.parentStock.id, "natural")
     }
 }

@@ -41,8 +41,8 @@ struct StockBay: View {
                         Text(stock.name).font(Field.title).tracking(-0.5).lineLimit(1).minimumScaleFactor(0.72)
                         Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold))
                     }
-                    if m.edit.material == "neutral" {
-                        Text("sRGB").font(Field.data)
+                    if m.edit.isDigital {
+                        Text(m.edit.material == "natural" ? "Natural 2D" : "sRGB").font(Field.data)
                     } else {
                         let review = stock.underReview ? " · Under review" : ""
                         let filter = m.edit.lens
@@ -91,7 +91,7 @@ struct StockBay: View {
                 }
                 Divider()
                 AutoExposureControl(m: m)
-                if m.edit.material != "neutral" {
+                if !m.edit.isDigital {
                     Picker("Film format", selection: Binding(get: { m.edit.finish.gate_mm }, set: {
                         m.edit.finish.gate_mm = $0
                         m.changed()
@@ -285,7 +285,7 @@ struct Console: View {
                         .help(control == .paper ? "More paper exposure darkens the print" : "Adjust \(control.rawValue.lowercased())")
                 }
             }
-            if m.edit.material != "neutral" {
+            if !m.edit.isDigital {
                 key(axis.key == nil ? axis.rawValue : "Finish", active: axis.key == nil, menu: true) {
                     finish.toggle()
                 }.popover(isPresented: $finish, arrowEdge: .top) {

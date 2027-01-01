@@ -496,7 +496,7 @@ struct Precision: View {
                 PanelSwitch(label: "DNG Bradford color", enabled: Binding(get: {
                     session.edit.useRawBradford
                 }, set: { enabled in
-                    session.update { $0.rawBradford = enabled ? true : nil }
+                    session.update { $0.rawBradford = enabled }
                     session.preview(numeric == session.current ? nil : numeric)
                 }))
             }

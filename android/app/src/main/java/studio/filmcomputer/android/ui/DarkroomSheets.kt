@@ -1243,7 +1243,7 @@ fun RawExposureControls(
             OpticalSectionHeader(
                 index = "02",
                 title = "RAW color & lens shading",
-                trailing = if (edit.rawBradford || edit.lensShading > 1e-4) "ACTIVE" else "OPTIONAL",
+                trailing = if (edit.rawBradford || edit.lensShading > 1e-4) "ACTIVE" else "OFF",
                 trailingAccent = edit.rawBradford || edit.lensShading > 1e-4,
             )
             if (onToggleBradford != null) {

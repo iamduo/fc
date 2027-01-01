@@ -62,12 +62,12 @@ class Workspace:
     @staticmethod
     def _sample_or_decode(p,wide_tiff,with_native=True,daylight_gate=False,auto_exposure=False,raw_exposure='camera',
                           raw_profile_version=camera_exposure.CURRENT_VERSION,highlight_variant=None,
-                          highlight_recovery=False,bayer_chroma_clean=False,raw_bradford=False,lens_shading=0.0):
+                          highlight_recovery=False,bayer_chroma_clean=False,raw_bradford=True,lens_shading=0.0):
         # Only the publicly credited included sample can use a disk preview.
         # User photos stay in memory except for the temporary display surfaces.
         from .photo import sha256
         if (auto_exposure and not daylight_gate and not highlight_variant and not highlight_recovery
-                and not bayer_chroma_clean and not raw_bradford and lens_shading <= 0.0
+                and not bayer_chroma_clean and lens_shading <= 0.0
                 and p.name=='p02.raf' and p.parent.name=='FilmComputerPublicRAWs'):
             from research.library import HOME, cached
             path=HOME/'.work/cache/sources.json'
@@ -77,8 +77,9 @@ class Workspace:
                     sample=cached(entry,1440)
                     # The pixels are metered in either mode. The saved choice
                     # determines what to restore when Auto is turned off.
-                    return replace(sample,info={**sample.info,'auto_exposure':True,'raw_profile_version':raw_profile_version,
-                                                'raw_exposure':raw_exposure}),None
+                    extra = {'auto_exposure':True,'raw_profile_version':raw_profile_version,'raw_exposure':raw_exposure}
+                    if raw_bradford: extra['raw_bradford'] = True
+                    return replace(sample,info={**sample.info,**extra}),None
         decoded=load(p,with_native=with_native,wide_tiff=wide_tiff,
                      raw_profile_version=raw_profile_version,
                      daylight_gate=daylight_gate,auto_exposure=auto_exposure,raw_exposure=raw_exposure,
@@ -116,7 +117,7 @@ class Workspace:
 
     def _open(self,source,wide_tiff=True,*,with_native=True,daylight_gate=False,auto_exposure=False,raw_exposure='camera',
               raw_profile_version=camera_exposure.CURRENT_VERSION,highlight_variant=None,highlight_recovery=False,
-              bayer_chroma_clean=False,raw_bradford=False,lens_shading=0.0):
+              bayer_chroma_clean=False,raw_bradford=True,lens_shading=0.0):
         p=Path(source).expanduser().resolve(strict=True)
         stat=p.stat()
         is_raw=p.suffix.lower()[1:] in RAWS
@@ -204,7 +205,7 @@ class Workspace:
             raise ValueError('Unknown workbench command')
         is_raw=Path(request['source']).suffix.lower()[1:] in RAWS
         settings=request.get('settings',{})
-        cfg=Settings.parse({'assist':not is_raw,'raw_chroma_clean':is_raw,**settings})
+        cfg=Settings.parse({'assist':not is_raw,'raw_chroma_clean':is_raw,'raw_bradford':is_raw,**settings})
         replay=request.get('recipe')
         if mode=='load' or 'frozen' in request:
             saved = json.loads(Path(replay).read_text()) if mode=='load' else request['frozen']
@@ -585,10 +586,10 @@ class Workspace:
                 plain_photo=plain_room.photo
                 plain_disp=replace(plain_photo,rgb=resize(plain_photo.rgb,760))
                 frames=[]
-                for label,film,assist in (('A','neutral',False),('B',cfg.material,False),
-                                          ('C','neutral',True),('D',cfg.material,True)):
-                    if film=='neutral':
-                        r=plain_room.resolve(replace(cfg,material='neutral',assist=assist,stock_variant=None,virtual=None))
+                for label,film,assist in (('A','natural',False),('B',cfg.material,False),
+                                          ('C','natural',True),('D',cfg.material,True)):
+                    if film=='natural':
+                        r=plain_room.resolve(replace(cfg,material='natural',assist=assist,stock_variant=None,virtual=None))
                         img=r.full_frame(plain_disp,accelerated=True)
                         if not request.get('uncropped') and (r.settings.crop is not None or r.settings.geometry is not None):
                             img=framed(img,r.settings.crop,r.settings.geometry)

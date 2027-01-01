@@ -1219,7 +1219,8 @@ actor Darkroom {
         let freshImport = Edit.fresh(raw: isRaw)
         let original = try Raster.read(target, anchor: profile.anchor, previewEdge: previewEdge, cameraCurve: profile.curve,
                                        highlightRecovery: isRaw && freshImport.useHighlightRecovery,
-                                       bayerChromaClean: isRaw && freshImport.useRawChromaClean)
+                                       bayerChromaClean: isRaw && freshImport.useRawChromaClean,
+                                       rawBradford: isRaw && freshImport.useRawBradford)
         let crop = isRaw ? Framing.cameraCrop(cameraMetadata(target)) : nil
         let frame = Frame(id: id, name: name ?? url.deletingPathExtension().lastPathComponent, file: file,
                           width: original.nativeWidth, height: original.nativeHeight, anchor: original.anchor,

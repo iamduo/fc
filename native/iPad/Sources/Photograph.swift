@@ -322,13 +322,15 @@ extension Session {
         return printView(edit: trial)
     }
     var baseline: PrintView {
-        let neutral = frame.stocks.first { $0.id == "neutral" } ?? stock
+        let baselineStock = frame.stocks.first { $0.id == "natural" }
+            ?? frame.stocks.first { $0.id == "neutral" }
+            ?? stock
         return printView(edit: Edit(crop: edit.crop, autoExposure: edit.autoExposure,
                                     rawExposure: edit.rawExposure, rawProfileVersion: edit.rawProfileVersion,
                                     rawChromaClean: edit.rawChromaClean,
                                     rawBradford: edit.rawBradford, lensShading: edit.lensShading,
                                     replayAnchor: edit.replayAnchor,
-                                    assisted: false), stock: neutral)
+                                    assisted: false), stock: baselineStock)
     }
 }
 

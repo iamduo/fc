@@ -531,7 +531,9 @@ data class Catalog(
             "Original" to indexed.filter { it.second.id == "original" },
             "B&W Sheet · Lab" to indexed.filter { it.second.isBW },
             "Under Review" to underReviewSubgroups().flatMap { it.second },
-            "Baseline" to indexed.filter { it.second.isDigital },
+            "Baseline" to indexed.filter { it.second.id == "natural" }.ifEmpty {
+                indexed.filter { it.second.id == "neutral" }
+            },
         ).filter { it.second.isNotEmpty() }
     }
 }
@@ -780,7 +782,7 @@ data class Edit(
     val autoExposure: Boolean = false,
     val rawExposure: RAWExposure = RAWExposure.CAMERA,
     val rawProfileVersion: Int = RAWExposure.CURRENT_PROFILE_VERSION,
-    val rawBradford: Boolean = false,
+    val rawBradford: Boolean = true,
     val rawChromaClean: Boolean = true,
     val lensShading: Double = 0.0,
     val recipeAnchor: Double? = null,
@@ -1082,7 +1084,8 @@ data class Frame(
     val cameraExposureEV: Double get() = CameraExposure(legacyEV = cameraEV ?: 0.0, curve = cameraCurve).anchor
     fun isRaw(catalog: Catalog): Boolean = extension in catalog.raw
     fun freshEdit(catalog: Catalog, index: Int = 0) = Edit(
-        index = index, crop = initialCrop, assisted = !isRaw(catalog), rawChromaClean = isRaw(catalog),
+        index = index, crop = initialCrop, assisted = !isRaw(catalog),
+        rawBradford = isRaw(catalog), rawChromaClean = isRaw(catalog),
     )
     // Frames imported without a separate edit file retain their import-time default.
     fun initialEdit(catalog: Catalog, index: Int): Edit =

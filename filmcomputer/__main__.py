@@ -69,8 +69,10 @@ def main():
                         help='Meter and correct RAW exposure before film development (default off)')
     parser.add_argument('--raw-exposure',choices=('camera','linear'),
                         help='Fixed camera baseline (default) or unscaled linear RAW. Auto overrides this setting.')
-    parser.add_argument('--raw-bradford',action='store_true',default=False,
-                        help='Opt-in DNG ColorMatrix1/2 + Bradford chromatic adaptation on RAW inputs')
+    parser.add_argument('--raw-bradford',action='store_true',default=True,
+                        help='Enable smart DNG ColorMatrix1/2 + Bradford chromatic adaptation on RAW inputs (default on)')
+    parser.add_argument('--no-raw-bradford',dest='raw_bradford',action='store_false',
+                        help='Disable DNG ColorMatrix1/2 + Bradford chromatic adaptation (use LibRaw default matrix)')
     parser.add_argument('--lens-shading',type=float,default=0.0,
                         help='Opt-in aperture-aware radial lens shading strength 0.0..1.0 (default 0.0)')
     parser.add_argument('--one-light',action='store_true',help='Decode RAWs with fixed daylight WB and strict native enlarger balance (RAW only)')
@@ -242,7 +244,7 @@ def main():
                 bw_tone=args.bw_tone,
                 bw_split_soft=args.bw_split_soft,
                 bw_split_hard=args.bw_split_hard,
-                raw_bradford=args.raw_bradford,
+                raw_bradford=bool(args.raw_bradford) if is_raw else False,
                 lens_shading=args.lens_shading)
             if args.compare:
                 if args.material=='neutral':parser.error('Select a film to compare against neutral')

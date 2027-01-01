@@ -858,7 +858,7 @@ private struct MacSettings: Equatable {
     var raw_exposure: RAWExposure = .camera
     var raw_profile_version: Int = RAWExposure.currentProfileVersion
     var raw_chroma_clean: Bool = false
-    var raw_bradford: Bool = false
+    var raw_bradford: Bool = true
     var lens_shading: Double = 0.0
     var stock_variant: String? = nil
     var highlight_recovery: Bool = false
@@ -1420,6 +1420,7 @@ private struct MacRecipe {
             "auto_exposure": true,
             "raw_exposure": "linear",
             "raw_profile_version": 1,
+            "raw_bradford": false,
             "highlight_recovery": false,
             "asymmetric_dir": false,
             "two_pop_grain": false,
@@ -2993,7 +2994,7 @@ final class NativeMacEngine: @unchecked Sendable {
             let title = (item["title"] as? String) ?? URL(fileURLWithPath: srcPath).lastPathComponent
             let isRaw = MacCatalog.shared.isRaw(URL(fileURLWithPath: srcPath))
             let settingsDict = item["settings"] as? Object ?? [:]
-            var cfg = try MacSettings.parse(settingsDict, defaults: ["assist": !isRaw, "raw_chroma_clean": isRaw])
+            var cfg = try MacSettings.parse(settingsDict, defaults: ["assist": !isRaw, "raw_chroma_clean": isRaw, "raw_bradford": isRaw])
             var frozenWB: [Double]? = nil
             var frozenRecipe: MacRecipe? = nil
             if let frozen = item["frozen"] as? Object {
@@ -3001,7 +3002,9 @@ final class NativeMacEngine: @unchecked Sendable {
                 frozenRecipe = rec
                 frozenWB = rec.sceneWB
                 if settingsDict["raw_chroma_clean"] == nil { cfg.raw_chroma_clean = rec.settings.raw_chroma_clean }
+                if settingsDict["raw_bradford"] == nil { cfg.raw_bradford = rec.settings.raw_bradford }
             }
+            if !isRaw { cfg.raw_bradford = false }
             let dg = cfg.needsDaylightGate(isRaw: isRaw) || frozenWB != nil
             let photo = try openPhoto(path: srcPath, settings: cfg, daylightGate: dg,
                                       updateCurrent: false, cancelToken: cancelToken, isCancelled: isCancelled)
@@ -3165,7 +3168,7 @@ final class NativeMacEngine: @unchecked Sendable {
         let sourceURL = URL(fileURLWithPath: sourcePath)
         let isRaw = MacCatalog.shared.isRaw(sourceURL)
         let settingsDict = request["settings"] as? Object ?? [:]
-        var cfg = try MacSettings.parse(settingsDict, defaults: ["assist": !isRaw, "raw_chroma_clean": isRaw])
+        var cfg = try MacSettings.parse(settingsDict, defaults: ["assist": !isRaw, "raw_chroma_clean": isRaw, "raw_bradford": isRaw])
 
         var loadedSaved: Object? = nil
         var loadedSavedSettings: Object? = nil
@@ -3214,6 +3217,7 @@ final class NativeMacEngine: @unchecked Sendable {
         }
         if cfg.one_light && !isRaw { throw Problem("One-light mode requires a RAW photograph.") }
         if cfg.highlightVariant != nil && !isRaw { throw Problem("15D highlight recovery requires a RAW photograph.") }
+        if !isRaw { cfg.raw_bradford = false }
         var daylightGate = cfg.needsDaylightGate(isRaw: isRaw)
         if let pf = parsedFrozen, pf.sceneWB != nil { daylightGate = true }
 
@@ -3757,12 +3761,12 @@ final class NativeMacEngine: @unchecked Sendable {
             try emit(surfaces)
 
         case "compare":
-            let specs: [(String, Bool)] = [("neutral", false), (cfg.material, false), ("neutral", true), (cfg.material, true)]
+            let specs: [(String, Bool)] = [("natural", false), (cfg.material, false), ("natural", true), (cfg.material, true)]
             let needsPlain = cfg.highlightVariant != nil || photo.key.highlightRecovery ||
                 (photo.key.bayerChromaClean && !cfg.raw_chroma_clean)
             let plainPhoto = needsPlain
                 ? try openPhoto(path: sourcePath, settings: {
-                    var c = cfg; c.material = "neutral"; c.stock_variant = nil
+                    var c = cfg; c.material = "natural"; c.stock_variant = nil
                     c.highlight_recovery = false; c.asymmetric_dir = false
                     c.two_pop_grain = false; c.bayer_chroma_clean = false
                     return c
@@ -3771,9 +3775,9 @@ final class NativeMacEngine: @unchecked Sendable {
             var surfaces: [MacRGBA16] = []
             for (mat, assist) in specs {
                 try checkCancelled(cancelToken, isCancelled)
-                if mat == "neutral" {
+                if mat == "natural" {
                     var c = cfg
-                    c.material = "neutral"
+                    c.material = "natural"
                     c.assist = assist
                     c.stock_variant = nil
                     c.virtual = nil

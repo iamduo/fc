@@ -165,7 +165,6 @@ let stockGroups: [(String, [(String, String)])] = [
     ("B&W Sheet · Lab", bwStocks),
     ("Under Review", underReviewSubgroups.flatMap(\.1)),
     ("Baseline", [
-        ("neutral", "Neutral"),
         ("natural", "Natural"),
     ]),
 ]

@@ -697,12 +697,13 @@ class DarkroomEngine(
             val defaultEdit = Edit()
             val useHR = defaultStock != null && defaultEdit.useHighlightRecovery(defaultStock)
             val useBCC = defaultEdit.useRawChromaClean(defaultStock)
+            val useRB = defaultEdit.rawBradford
             val meta = DoubleArray(6)
             val wb = DoubleArray(3)
             val handle = NativeEngine.nativeDecodeRaw(
                 workFile.absolutePath, workingMaxEdge, 0,
                 if (useHR) 1 else 0, if (useBCC) 1 else 0,
-                0, 0f,
+                if (useRB) 1 else 0, 0f,
                 profile.anchor, curveArr, meta, wb,
             )
             if (handle == 0L) {
@@ -721,6 +722,7 @@ class DarkroomEngine(
                 WorkingKey(
                     id, false, anchor, hasCameraCurve = curveArr != null,
                     highlightRecovery = useHR, bayerChromaClean = useBCC,
+                    rawBradford = useRB,
                 ),
                 working, width, height, anchor, sourceSize, validWb,
             )

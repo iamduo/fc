@@ -34,7 +34,7 @@ enum AxisControl: String, CaseIterable {
     var step: Double { unit == "EV" ? 0.1 : 0.01 }
     func available(_ material: String) -> Bool {
         if self == .paper { return material == "negative" }
-        return key != nil || material != "neutral"
+        return key != nil || (material != "neutral" && material != "natural")
     }
     func read(_ edit: Edit) -> Double {
         switch self {

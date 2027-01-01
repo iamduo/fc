@@ -65,7 +65,14 @@ def _library():
     return lib
 
 
-def apply_raw_inplace(raw, rgb_float: np.ndarray, *, use_daylight: bool) -> bool:
+_REC2020_RGB = np.array([
+    [0.627452, 0.329249, 0.043299],
+    [0.069109, 0.919531, 0.011360],
+    [0.016398, 0.088030, 0.895572],
+], dtype=np.float64)
+
+
+def apply_raw_inplace(raw, rgb_float: np.ndarray, *, use_daylight: bool, bradford_mat: np.ndarray | None = None) -> bool:
     """Apply deterministic partial-clipping color-line recovery in-place to a
     display-oriented float32 Rec.2020 buffer (in [0, 1] before exposure gain or curve).
 
@@ -104,7 +111,13 @@ def apply_raw_inplace(raw, rgb_float: np.ndarray, *, use_daylight: bool) -> bool
     else:
         sat = wl.copy()
 
-    cm = np.ascontiguousarray(np.asarray(raw.color_matrix[:3, :3], dtype=np.float32))
+    if bradford_mat is not None:
+        cm = np.ascontiguousarray(
+            np.linalg.solve(_REC2020_RGB, np.asarray(bradford_mat, dtype=np.float64)),
+            dtype=np.float32,
+        )
+    else:
+        cm = np.ascontiguousarray(np.asarray(raw.color_matrix[:3, :3], dtype=np.float32))
     cxyz = np.ascontiguousarray(np.asarray(raw.rgb_xyz_matrix[:3, :3], dtype=np.float32))
     if use_daylight:
         wb = np.asarray(raw.daylight_whitebalance[:3], dtype=np.float32)

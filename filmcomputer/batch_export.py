@@ -237,7 +237,9 @@ def atomic_export_single(
         if frozen_recipe is not None:
             parsed = darkroom.Recipe.parse(frozen_recipe)
             settings = replace(settings, raw_chroma_clean=parsed.settings.raw_chroma_clean,
-                               bayer_chroma_clean=parsed.settings.bayer_chroma_clean)
+                               bayer_chroma_clean=parsed.settings.bayer_chroma_clean,
+                               raw_bradford=parsed.settings.raw_bradford,
+                               lens_shading=parsed.settings.lens_shading)
             if parsed.scene_wb is not None:
                 daylight_gate = True
             ph = photo_mod.load(

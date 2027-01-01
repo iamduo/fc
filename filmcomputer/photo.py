@@ -166,7 +166,7 @@ def load(path, *, edge=1440, anchor=None, expected=None, with_native=False, wide
          one_light=False, daylight_gate=None, auto_exposure=False, raw_exposure='camera',
          raw_profile_version=camera_exposure.CURRENT_VERSION, highlight_variant=None,
          highlight_recovery=False, bayer_chroma_clean_enabled=True,
-         raw_bradford=False, lens_shading_strength=0.0, lens_shading_model=None):
+         raw_bradford=True, lens_shading_strength=0.0, lens_shading_model=None):
     """Apply one input transform. Auto and Linear RAW bypass the camera profile."""
     if raw_exposure not in ('camera', 'linear'):raise ValueError('Unknown RAW exposure mode')
     camera_exposure.validate_version(raw_profile_version)
@@ -244,7 +244,10 @@ def load(path, *, edge=1440, anchor=None, expected=None, with_native=False, wide
             elif highlight_recovery:
                 if a.dtype==np.uint16:
                     a=np.multiply(a,np.float32(1/65535),dtype=np.float32)
-                partial_highlight.apply_raw_inplace(raw,a,use_daylight=use_daylight)
+                partial_highlight.apply_raw_inplace(
+                    raw, a, use_daylight=use_daylight,
+                    bradford_mat=dng_info.cam_wb_to_rec2020 if use_bradford else None,
+                )
                 info['highlight_recovery']=True
         del hl_raw
         if lens_shading_strength > 0.0:
