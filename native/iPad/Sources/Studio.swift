@@ -175,50 +175,22 @@ struct Studio: View {
         let space = port.split(session.detailVisible)
         let hasCrop = session.edit.crop != nil || session.edit.geometry != nil
         let pinned = session.pinnedProof != nil
-        let captionText: String = {
-            var parts = [session.filmName.uppercased()]
-            if session.stock.paper {
-                parts.append((NegativeOutputCode(rawValue: session.edit.scanOutputID)?.title ?? "ENDURA").uppercased())
-            } else if session.stock.slide {
-                parts.append(session.edit.slideViewName.uppercased())
-            }
-            if !session.stock.isDigital {
-                parts.append(String(format: "%.0fMM", session.edit.finish.gate_mm))
-            }
-            if let roll = library.editorRoll, let idx = roll.frames.firstIndex(of: session.id) {
-                parts.append(String(format: "%02lldA", Int64(idx + 1)))
-            }
-            return parts.joined(separator: " · ")
-        }()
-
         return ZStack {
-            if layout.width >= 1220 {
-                let captionMaxWidth = max(90, (layout.width - layout.railWidth - 500) / 2)
-                HStack {
-                    Text(captionText)
-                        .font(.system(size: 9, weight: .medium, design: .monospaced))
-                        .tracking(0.9)
-                        .foregroundStyle(Color.white.opacity(0.46))
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                        .frame(maxWidth: captionMaxWidth, alignment: .leading)
-                    Spacer()
-                    if zoom.factor > 1.01 {
-                        Text(String(format: "%.1f×", zoom.factor))
-                            .font(.system(size: 10, weight: .medium, design: .monospaced).monospacedDigit())
-                            .foregroundStyle(Color.white.opacity(0.65))
-                    }
-                }
+            if zoom.factor > 1.01 && layout.width >= 1220 {
+                Text(String(format: "%.1f×", zoom.factor))
+                    .font(.system(size: 10, weight: .medium, design: .monospaced).monospacedDigit())
+                    .foregroundStyle(Color.white.opacity(0.65))
+                    .frame(maxWidth: .infinity, alignment: .trailing)
             }
 
             OpticalFloatingDock {
-                dockButton("FIT", active: zoom.factor == 1 && !zoom.showingPixels) {
+                OpticalDockButton(title: "FIT", active: zoom.factor == 1 && !zoom.showingPixels) {
                     withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) { zoom = Zoom() }
                 }
                 .keyboardShortcut("0")
                 .accessibilityLabel("Fit")
 
-                dockButton("1:1", active: zoom.showingPixels) {
+                OpticalDockButton(title: "1:1", active: zoom.showingPixels) {
                     withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) {
                         zoom.actual(session.point, port: port.primary(space), pixels: session.printSize.width, scale: displayScale)
                     }
@@ -228,7 +200,7 @@ struct Studio: View {
 
                 dockDivider
 
-                dockButton("STRIP", icon: "rectangle.split.3x1", active: showStrip && !frames) {
+                OpticalDockButton(title: "STRIP", icon: "rectangle.split.3x1", active: showStrip && !frames) {
                     if frames { frames = false; showStrip = true }
                     else { showStrip.toggle() }
                 }
@@ -236,20 +208,20 @@ struct Studio: View {
                 .accessibilityLabel(showStrip && !frames ? "Hide proof strip" : "Show proof strip")
 
                 if library.editorRoll != nil {
-                    dockButton("ROLL", icon: "film", active: frames) {
+                    OpticalDockButton(title: "ROLL", icon: "film", active: frames) {
                         frames.toggle()
                     }
                     .accessibilityIdentifier("dock-roll")
                     .accessibilityLabel(frames ? "Hide roll filmstrip" : "Show roll filmstrip")
                 } else {
-                    dockButton("ROLL+", icon: "plus.square.on.square", active: false) {
+                    OpticalDockButton(title: "ROLL+", icon: "plus.square.on.square", active: false) {
                         grouping = GroupRequest(photos: [session])
                     }
                     .accessibilityLabel("Add to roll")
                 }
 
                 if port.split(true) != .none {
-                    dockButton("DETAIL", icon: "rectangle.split.2x1", active: space != .none) {
+                    OpticalDockButton(title: "DETAIL", icon: "rectangle.split.2x1", active: space != .none) {
                         session.detailVisible = space == .none
                     }
                     .accessibilityLabel("Detail")
@@ -258,12 +230,12 @@ struct Studio: View {
 
                 dockDivider
 
-                dockButton("CROP", icon: "crop", active: false, indicator: hasCrop) {
+                OpticalDockButton(title: "CROP", icon: "crop", active: false, indicator: hasCrop) {
                     cropping = true
                 }
                 .accessibilityLabel("Crop")
 
-                dockButton("PIN", icon: pinned ? "pin.fill" : "clock.arrow.circlepath", active: pinned, indicator: !pinned && !session.historyRecord.proofs.isEmpty) {
+                OpticalDockButton(title: "PIN", icon: pinned ? "pin.fill" : "clock.arrow.circlepath", active: pinned, indicator: !pinned && !session.historyRecord.proofs.isEmpty) {
                     showingProofs = true
                 }
                 .accessibilityIdentifier("open-proofs-history")
@@ -271,29 +243,7 @@ struct Studio: View {
                 .accessibilityValue("\(session.historyRecord.proofs.count) proofs")
             }
         }
-        .frame(height: 40)
-    }
-
-    private func dockButton(_ title: String, icon: String? = nil, active: Bool, indicator: Bool = false, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 4) {
-                if let icon {
-                    Image(systemName: icon)
-                        .font(.system(size: 10.5, weight: .medium))
-                }
-                Text(title)
-                    .font(.system(size: 9.5, weight: active ? .semibold : .medium, design: .monospaced))
-                    .tracking(0.8)
-                if indicator {
-                    Circle().fill(FilmIdentity.signal).frame(width: 5, height: 5)
-                }
-            }
-            .foregroundStyle(active ? Color(red: 0.05, green: 0.05, blue: 0.06) : Color.white.opacity(0.76))
-            .padding(.horizontal, 10)
-            .frame(height: 30)
-            .background(active ? Color(red: 0.953, green: 0.949, blue: 0.933) : Color.clear, in: Capsule(style: .continuous))
-            .contentShape(Capsule())
-        }
+        .frame(height: 52)
     }
 
     private var dockDivider: some View {
@@ -376,13 +326,13 @@ struct Studio: View {
                                 .frame(
                                     maxWidth: roll == nil
                                         ? (layout.width > 1170 ? 134 : 88)
-                                        : (layout.width >= 1260 ? 112 : 84),
+                                        : (layout.width >= 1120 || separate ? 112 : 84),
                                     alignment: .leading
                                 )
                         }
                     }
                     .foregroundStyle(p.ink)
-                    .frame(minWidth: 36, minHeight: 44).contentShape(Rectangle())
+                    .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
                 }.keyboardShortcut("o").accessibilityLabel("Photographs")
 
                 if !separate {

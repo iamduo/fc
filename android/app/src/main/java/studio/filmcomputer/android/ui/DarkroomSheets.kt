@@ -854,15 +854,8 @@ fun StockAndFinishSheet(
 
                     // Film gate (mm)
                     OpticalSectionHeader(if (stock.paper && frame == null) "03" else "02", "Film gate", "${edit.finish.gateMm.toInt()} MM")
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        FilmOptions.gates.forEach { mm ->
-                            OpticalPill(
-                                text = mm.toString(),
-                                active = abs(edit.finish.gateMm - mm) < 0.1,
-                                onClick = { onUpdateEdit { it.copy(finish = it.finish.copy(gateMm = mm.toDouble())) } },
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
+                    FilmGateSelector(edit.finish.gateMm) { mm ->
+                        onUpdateEdit { it.copy(finish = it.finish.copy(gateMm = mm)) }
                     }
 
                     FinishCaliperRow("Grain", edit.finish.grain, focused = true) { v ->

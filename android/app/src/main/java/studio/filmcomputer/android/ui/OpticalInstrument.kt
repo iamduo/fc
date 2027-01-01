@@ -11,6 +11,7 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -18,9 +19,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -39,7 +42,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
@@ -53,20 +55,25 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import studio.filmcomputer.android.core.BWContrastFilter
+import studio.filmcomputer.android.core.FilmOptions
 import studio.filmcomputer.android.core.LensFilter
 import studio.filmcomputer.android.core.ScanFinish
 import studio.filmcomputer.android.core.ScanMath
@@ -162,35 +169,39 @@ fun OpticalSectionHeader(
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         Text(
-            text = "$index / ${title.uppercase()}",
-            fontSize = 9.5.sp,
-            fontWeight = FontWeight.Medium,
+            text = buildAnnotatedString {
+                if (index.isNotEmpty()) {
+                    val numbered = index.length == 2 && index.all { it.isDigit() }
+                    withStyle(SpanStyle(color = if (numbered) palette.signal else palette.ink2)) { append(index) }
+                    append(" / ")
+                }
+                append(title.uppercase())
+            },
+            fontSize = 10.sp,
+            fontWeight = FontWeight.SemiBold,
             fontFamily = FontFamily.Monospace,
-            letterSpacing = 1.15.sp,
-            color = palette.ink2,
+            letterSpacing = 0.9.sp,
+            lineHeight = 14.sp,
+            color = if (index.isEmpty()) palette.ink2 else palette.ink,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false),
+            modifier = Modifier.weight(1f, fill = false).semantics { heading() },
         )
         if (trailing != null) {
             Spacer(Modifier.width(8.dp))
             Text(
                 text = trailing.uppercase(),
-                fontSize = 9.5.sp,
-                fontWeight = if (onTrailingClick != null || trailingAccent) FontWeight.SemiBold else FontWeight.Medium,
+                fontSize = if (onTrailingClick != null) 10.sp else 9.5.sp,
+                fontWeight = if (onTrailingClick != null) FontWeight.SemiBold else FontWeight.Medium,
                 fontFamily = FontFamily.Monospace,
-                letterSpacing = 1.0.sp,
-                color = when {
-                    trailingAccent -> palette.signal
-                    onTrailingClick != null -> palette.ink
-                    else -> palette.ink2
-                },
+                letterSpacing = 0.8.sp,
+                color = if (trailingAccent) palette.signal else palette.ink2,
                 maxLines = 1,
                 modifier = if (onTrailingClick != null) {
                     Modifier
                         .clip(RoundedCornerShape(4.dp))
                         .clickable(role = Role.Button, onClick = onTrailingClick)
-                        .padding(horizontal = 4.dp, vertical = 2.dp)
+                        .padding(vertical = 12.dp)
                 } else {
                     Modifier
                 },
@@ -773,9 +784,8 @@ private fun SprocketRow(color: Color, count: Int = 5) {
 }
 
 /**
- * Continuous 3-channel RGB 81λ spectral sensitivity datasheet curves (380–780 nm)
- * over a 2 dp visible-spectrum wavelength rule (400 · 500 · 600 · 700 NM),
- * with a live dashed Wratten filter transmittance curve overlay whenever a filter is mounted.
+ * Sensitivity and mounted filter transmission share one linear wavelength scale.
+ * The graph stays dark even when the surrounding rail is on the light table.
  */
 @Composable
 fun SpectralSensitivityCard(
@@ -785,13 +795,15 @@ fun SpectralSensitivityCard(
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalOpticalPalette.current
-    val shape = RoundedCornerShape(7.dp)
-    val activeFilterTag = when {
-        stock.isBW && mountedBWFilter != null -> "380 — 780 NM · ${mountedBWFilter.shortTitle.uppercase()} CURVE"
-        mountedFilter != null -> "380 — 780 NM · ${mountedFilter.code} CURVE"
-        else -> "380 — 780 NM"
+    val scope = DarkroomPalette
+    val filterTag = if (stock.isBW) mountedBWFilter?.shortTitle else mountedFilter?.code
+    val density = LocalDensity.current
+    val textMeasurer = rememberTextMeasurer()
+    val axisStyle = TextStyle(fontSize = 9.sp, fontFamily = FontFamily.Monospace, color = scope.ink2)
+    val labels = remember(density, textMeasurer) {
+        (400..700 step 100).associateWith { nm -> textMeasurer.measure(nm.toString(), axisStyle) }
     }
-    val filterActive = (stock.isBW && mountedBWFilter != null) || (!stock.isBW && mountedFilter != null)
+    val unit = remember(density, textMeasurer) { textMeasurer.measure("nm", axisStyle) }
 
     // Pre-normalize 81λ sensitivity & Wratten filter curves once per stock/filter change.
     val normalizedCurves = remember(stock.id) {
@@ -830,51 +842,55 @@ fun SpectralSensitivityCard(
             FloatArray(31) { i -> (f.rawTransmittance(i) / 100.0).coerceIn(0.0, 1.0).toFloat() }
         }
     }
-    val dashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(10f, 7f), 0f) }
+    val dashEffect = remember(density) {
+        with(density) { PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()), 0f) }
+    }
 
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(shape)
-            .background(palette.surface)
-            .border(1.dp, palette.line, shape)
-            .padding(horizontal = 11.dp, vertical = 8.dp),
+            .clip(RoundedCornerShape(8.dp))
+            .background(palette.well)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
+        val caption = TextStyle(
+            fontSize = 9.sp, lineHeight = 12.sp, fontFamily = FontFamily.Monospace,
+            letterSpacing = 0.9.sp, color = scope.ink2,
+        )
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = if (stock.isBW) "81λ SILVER-HALIDE RESPONSE" else "81λ SPECTRAL SENSITIVITY",
-                fontSize = 8.5.sp,
-                fontFamily = FontFamily.Monospace,
-                letterSpacing = 1.0.sp,
-                color = palette.ink2,
+                text = if (stock.isBW) "SILVER HALIDE" else "SPECTRAL SENSITIVITY",
+                style = caption,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
             )
-            Text(
-                text = activeFilterTag,
-                fontSize = 8.5.sp,
-                fontFamily = FontFamily.Monospace,
-                letterSpacing = 0.8.sp,
-                color = if (filterActive) palette.signal else palette.ink2,
-            )
+            if (filterTag != null) Text(filterTag, style = caption, color = palette.wellSignal)
+            Text("81λ", style = caption)
         }
-
-        Spacer(Modifier.height(5.dp))
-
-        Canvas(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(58.dp),
-        ) {
+        Canvas(modifier = Modifier.fillMaxWidth().height(64.dp)) {
             val w = size.width
-            val h = size.height
-            val gridColor = if (palette.isLight) Color(0x14151517) else Color(0x12FFFFFF)
-            for (i in 1..7) {
-                val x = w * (i / 8f)
-                drawLine(gridColor, Offset(x, 2f), Offset(x, h - 2f), strokeWidth = 1f)
+            val h = size.height - labels.values.first().size.height - 4.dp.toPx()
+            val rule = 0.5.dp.toPx()
+            for (nm in 400..750 step 50) {
+                val x = w * ((nm - 380) / 400f)
+                val major = nm % 100 == 0
+                drawLine(
+                    if (major) scope.line else scope.lineStrong,
+                    Offset(x, if (major) 0f else h - 3.dp.toPx()), Offset(x, h), strokeWidth = rule,
+                )
+                labels[nm]?.let { label ->
+                    drawText(label, topLeft = Offset(x - label.size.width / 2f, h + 4.dp.toPx()))
+                }
             }
+            drawText(unit, topLeft = Offset(w - unit.size.width, h + 4.dp.toPx()))
+            drawLine(scope.line, Offset(0f, h / 2), Offset(w, h / 2), strokeWidth = rule)
+            drawLine(scope.lineStrong, Offset(0f, h), Offset(w, h), strokeWidth = rule)
 
             if (stock.isBW) {
                 // Authentic single silver-halide emulsion sensitivity curve
@@ -903,8 +919,8 @@ fun SpectralSensitivityCard(
                 }
                 fillPath.lineTo(w, h - 2f)
                 fillPath.close()
-                drawPath(fillPath, color = palette.ink.copy(alpha = 0.14f))
-                drawPath(strokePath, color = palette.ink.copy(alpha = 0.90f), style = Stroke(width = 1.6.dp.toPx()))
+                drawPath(fillPath, color = scope.ink.copy(alpha = 0.07f))
+                drawPath(strokePath, color = scope.ink.copy(alpha = 0.90f), style = Stroke(width = 1.15.dp.toPx()))
 
                 if (mountedBWFilter != null) {
                     fun wrattenT(nm: Double): Double {
@@ -933,11 +949,11 @@ fun SpectralSensitivityCard(
                     drawPath(
                         path = fPath,
                         color = filterColor.copy(alpha = 0.92f),
-                        style = Stroke(width = 1.5.dp.toPx(), pathEffect = dashEffect),
+                        style = Stroke(width = 1.15.dp.toPx(), pathEffect = dashEffect),
                     )
                 }
             } else {
-                val colors = listOf(palette.curveBlue, palette.curveGreen, palette.curveRed)
+                val colors = listOf(scope.curveBlue, scope.curveGreen, scope.curveRed)
                 normalizedCurves.forEachIndexed { idx, series ->
                     val col = colors[idx]
                     val lastIdx = series.lastIndex.coerceAtLeast(1).toFloat()
@@ -951,8 +967,8 @@ fun SpectralSensitivityCard(
                     }
                     fillPath.lineTo(w, h - 2f)
                     fillPath.close()
-                    drawPath(fillPath, color = col.copy(alpha = 0.13f))
-                    drawPath(strokePath, color = col.copy(alpha = 0.90f), style = Stroke(width = 1.6.dp.toPx()))
+                    drawPath(fillPath, color = col.copy(alpha = 0.07f))
+                    drawPath(strokePath, color = col.copy(alpha = 0.90f), style = Stroke(width = 1.15.dp.toPx()))
                 }
 
                 // Live dashed Wratten filter transmittance curve overlay (mapped 400..700nm into 380..780nm)
@@ -967,46 +983,10 @@ fun SpectralSensitivityCard(
                     }
                     drawPath(
                         path = filterPath,
-                        color = palette.ink.copy(alpha = 0.85f),
-                        style = Stroke(width = 1.4.dp.toPx(), pathEffect = dashEffect),
+                        color = scope.ink.copy(alpha = 0.85f),
+                        style = Stroke(width = 1.15.dp.toPx(), pathEffect = dashEffect),
                     )
                 }
-            }
-        }
-
-        Spacer(Modifier.height(4.dp))
-
-        // 2 dp visible-spectrum wavelength rule
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(2.dp)
-                .clip(RoundedCornerShape(1.dp))
-                .background(
-                    Brush.horizontalGradient(
-                        0.00f to Color(0xFF6C4CFF),
-                        0.22f to Color(0xFF3A8DFF),
-                        0.46f to Color(0xFF3CD998),
-                        0.68f to Color(0xFFF0C94D),
-                        0.85f to Color(0xFFF06D42),
-                        1.00f to Color(0xFFC92D35),
-                    ),
-                ),
-        )
-
-        Spacer(Modifier.height(3.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            listOf("400", "500", "600", "700 NM").forEach { lbl ->
-                Text(
-                    text = lbl,
-                    fontSize = 7.5.sp,
-                    fontFamily = FontFamily.Monospace,
-                    color = palette.ink3,
-                )
             }
         }
     }
@@ -1173,10 +1153,6 @@ fun OpticalMeterSwitch(
 
     Box(
         modifier = modifier
-            .size(width = 36.dp, height = 21.dp)
-            .clip(CircleShape)
-            .background(if (checked) palette.invBg else palette.elev)
-            .border(1.dp, if (checked) palette.invBg else palette.lineStrong, CircleShape)
             .clickable(enabled = enabled, role = Role.Switch) {
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 onCheckedChange(!checked)
@@ -1184,7 +1160,13 @@ fun OpticalMeterSwitch(
             .semantics {
                 selected = checked
                 stateDescription = if (checked) "On" else "Off"
-            },
+            }
+            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+            .padding(horizontal = 6.dp, vertical = 13.5.dp)
+            .size(width = 36.dp, height = 21.dp)
+            .clip(CircleShape)
+            .background(if (checked) palette.invBg else palette.elev)
+            .border(1.dp, if (checked) palette.invBg else palette.lineStrong, CircleShape),
         contentAlignment = Alignment.CenterStart,
     ) {
         Box(
@@ -1196,6 +1178,8 @@ fun OpticalMeterSwitch(
         )
     }
 }
+
+internal val OpticalDockHeight = 48.dp
 
 /**
  * Frosted smoked-glass floating pill dock (`rgba(16,16,20,0.82)`, `1 dp` hairline rim)
@@ -1212,9 +1196,8 @@ fun OpticalFloatingDock(
             .clip(CircleShape)
             .background(palette.glass)
             .border(1.dp, palette.glassLine, CircleShape)
-            .padding(horizontal = 5.dp, vertical = 4.dp),
+            .padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
         content = content,
     )
 }
@@ -1229,24 +1212,24 @@ fun OpticalDockButton(
     onClick: () -> Unit,
 ) {
     val palette = LocalOpticalPalette.current
-    val bg = when {
-        accent -> palette.wellSignal
-        active -> Color(0xFFF3F2EE)
-        else -> Color.Transparent
-    }
+    val ink = DarkroomPalette.ink
+    val bg = if (active || accent) ink.copy(alpha = 0.14f) else Color.Transparent
     val fg = when {
-        accent -> Color(0xFF0A0A0C)
-        active -> Color(0xFF0A0A0C)
-        else -> Color(0xCCF3F2EE)
+        accent -> palette.wellSignal
+        active -> ink
+        else -> ink.copy(alpha = 0.74f)
     }
     Row(
         modifier = Modifier
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { if (active) selected = true }
+            .sizeIn(minWidth = 48.dp, minHeight = OpticalDockHeight)
+            .padding(horizontal = 1.dp, vertical = 8.dp)
             .clip(CircleShape)
             .background(bg)
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 9.dp, vertical = 6.dp),
+            .padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
     ) {
         if (leading != null) leading()
         Text(
@@ -1265,7 +1248,7 @@ fun OpticalDockButton(
 fun OpticalDockDivider() {
     Box(
         modifier = Modifier
-            .padding(horizontal = 2.dp)
+            .padding(horizontal = 1.dp)
             .width(1.dp)
             .height(14.dp)
             .background(Color.White.copy(alpha = 0.16f)),
@@ -1281,28 +1264,26 @@ data class OpticalLedgerEntry(
     val valueColor: Color? = null,
 )
 
-/** Recessed archival telemetry ledger (`MANUAL / LAB / TOTAL`, `MIRED / FACTOR / KELVIN`, etc.). */
+/** Equal-width telemetry columns (`MANUAL / LAB / TOTAL`, `MIRED / FACTOR / KELVIN`, etc.). */
 @Composable
 fun OpticalLedger(
     entries: List<OpticalLedgerEntry>,
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalOpticalPalette.current
-    val shape = RoundedCornerShape(7.dp)
     Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(palette.surface)
-            .border(1.dp, palette.line, shape)
-            .padding(horizontal = 11.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = modifier.fillMaxWidth().heightIn(min = 48.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        entries.forEach { item ->
-            Column(modifier = Modifier.weight(1f)) {
+        entries.forEachIndexed { idx, item ->
+            if (idx > 0) {
+                Box(Modifier.width(0.5.dp).height(28.dp).background(palette.line))
+            }
+            Column(modifier = Modifier.weight(1f).padding(start = if (idx > 0) 12.dp else 0.dp)) {
                 Text(
                     text = item.label.uppercase(),
-                    fontSize = 8.sp,
+                    fontSize = 9.sp,
+                    lineHeight = 12.sp,
                     fontFamily = FontFamily.Monospace,
                     letterSpacing = 1.0.sp,
                     color = item.labelColor ?: palette.ink2,
@@ -1312,10 +1293,11 @@ fun OpticalLedger(
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = item.value,
-                    fontSize = 11.5.sp,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
                     fontFamily = FontFamily.Monospace,
                     fontWeight = if (item.emphasized) FontWeight.SemiBold else FontWeight.Medium,
-                    color = item.valueColor ?: palette.ink,
+                    color = item.valueColor ?: if (item.emphasized) palette.signal else palette.ink,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -1403,44 +1385,62 @@ fun OpticalSegmentedBar(
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    uppercase: Boolean = true,
 ) {
     val palette = LocalOpticalPalette.current
-    val shape = RoundedCornerShape(7.dp)
+    val shape = RoundedCornerShape(6.dp)
+    val segment = RoundedCornerShape(4.dp)
     Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .border(1.dp, palette.line, shape),
+        modifier = modifier.fillMaxWidth().clip(shape).background(palette.surface),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         labels.forEachIndexed { idx, label ->
             val active = idx == selectedIndex
-            if (idx > 0) {
-                Box(
-                    modifier = Modifier
-                        .width(1.dp)
-                        .height(30.dp)
-                        .background(palette.line),
-                )
-            }
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .height(30.dp)
-                    .background(if (active) palette.invBg else Color.Transparent)
-                    .clickable(role = Role.Button) { onSelect(idx) }
-                    .semantics { selected = active },
+                    .heightIn(min = 48.dp)
+                    .clip(shape)
+                    .clickable(role = Role.RadioButton) { onSelect(idx) }
+                    .semantics { selected = active }
+                    .padding(2.dp)
+                    .then(
+                        if (active) Modifier.background(palette.elev, segment).border(0.75.dp, palette.lineStrong, segment)
+                        else Modifier,
+                    ),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text = label.uppercase(),
-                    fontSize = 9.sp,
+                    text = if (uppercase) label.uppercase() else label,
+                    fontSize = if (uppercase) 9.sp else 10.sp,
                     fontFamily = FontFamily.Monospace,
                     fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                    letterSpacing = 0.7.sp,
-                    color = if (active) palette.invInk else palette.ink2,
+                    letterSpacing = if (uppercase) 0.7.sp else 0.sp,
+                    color = if (active) palette.ink else palette.ink2,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(horizontal = 3.dp),
+                )
+            }
+        }
+    }
+}
+
+/** The full set of gates stays visible without shrinking touch targets on narrower rails. */
+@Composable
+internal fun FilmGateSelector(gateMm: Double, onSelect: (Double) -> Unit) {
+    val palette = LocalOpticalPalette.current
+    val gates = FilmOptions.gates
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val columns = if (maxWidth >= 48.dp * gates.size) gates.size else 4
+        Column(Modifier.clip(RoundedCornerShape(6.dp)).background(palette.surface)) {
+            gates.chunked(columns).forEachIndexed { row, choices ->
+                if (row > 0) Box(Modifier.fillMaxWidth().height(0.5.dp).background(palette.line))
+                OpticalSegmentedBar(
+                    labels = choices.map { "$it mm" },
+                    uppercase = false,
+                    selectedIndex = choices.indexOfFirst { abs(gateMm - it) < 0.1 },
+                    onSelect = { onSelect(choices[it].toDouble()) },
                 )
             }
         }

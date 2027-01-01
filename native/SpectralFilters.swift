@@ -116,6 +116,7 @@ struct FilterRing: View {
     let seated: Bool
     var lifting = false
     var glassOverride: Color? = nil
+    var inline = false
 
     #if FIELD
     private let indicator = Field.orange
@@ -242,8 +243,10 @@ struct FilterRing: View {
             .frame(width: side, height: side)
             .position(x: geo.size.width / 2, y: geo.size.height / 2)
         }
-        .shadow(color: .black.opacity(lifting ? 0.56 : 0.62), radius: lifting ? 3.5 : 1.4, y: lifting ? 2.5 : 1)
-        .shadow(color: .black.opacity(lifting ? 0.55 : 0.34), radius: lifting ? 12 : 5, y: lifting ? 8 : 3)
+        .shadow(color: .black.opacity(inline ? 0.22 : (lifting ? 0.56 : 0.62)),
+                radius: inline ? 1 : (lifting ? 3.5 : 1.4), y: inline ? 1 : (lifting ? 2.5 : 1))
+        .shadow(color: .black.opacity(inline ? 0 : (lifting ? 0.55 : 0.34)),
+                radius: lifting ? 12 : 5, y: lifting ? 8 : 3)
     }
 
     private func opticalGlass(aperture: CGFloat) -> some View {
@@ -337,20 +340,22 @@ struct OpticalFilterBayInline<Proof: View>: View {
 
     var body: some View {
         let p = OpticalPalette(lightTable: lightTable)
-        VStack(alignment: .leading, spacing: 7) {
+        VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Text("OPTICAL GLASS FILTERS")
-                    .font(.system(size: 9.5, weight: .medium, design: .monospaced))
-                    .tracking(1.0)
+                Text("OPTICAL FILTERS")
                     .foregroundStyle(p.inkSecondary)
                 Spacer(minLength: 4)
                 Button {
                     showingBayonetLab = true
                 } label: {
                     Text("BAYONET LAB ↗")
-                        .font(.system(size: 9.5, weight: .medium, design: .monospaced))
-                        .tracking(0.9)
                         .foregroundStyle(p.ink)
+                        #if os(iOS)
+                        .frame(minHeight: 44)
+                        #else
+                        .frame(minHeight: 28)
+                        #endif
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("filter-bayonet-lab")
@@ -360,34 +365,77 @@ struct OpticalFilterBayInline<Proof: View>: View {
                             Text("OPTICAL BAYONET MOUNT")
                                 .font(.system(size: 10, weight: .semibold, design: .monospaced))
                                 .tracking(1.1)
-                                .foregroundStyle(FilmIdentity.silver)
+                                .foregroundStyle(p.inkSecondary)
                             Spacer()
                             Button("Datasheet ↗") {
                                 showingBayonetLab = false
                                 showingDataSheet = true
                             }
                             .font(.system(size: 11, weight: .medium, design: .monospaced))
-                            .foregroundStyle(FilmIdentity.signal)
+                            .foregroundStyle(p.ink)
                             .buttonStyle(.plain)
                         }
                         SpectralFilters(mounted: $mounted, stockID: stockID) { proof }
                             .frame(width: 344)
                     }
                     .padding(18)
-                    .background(FilmIdentity.panel)
-                    .foregroundStyle(.white)
-                    .preferredColorScheme(.dark)
+                    .background(p.rail)
+                    .foregroundStyle(p.ink)
+                    .environment(\.opticalLightTable, lightTable)
+                    .preferredColorScheme(lightTable ? .light : .dark)
                 }
                 .sheet(isPresented: $showingDataSheet) {
                     FilterDataSheet(initial: mounted ?? .warm, mounted: $mounted, stockID: stockID)
+                        .environment(\.opticalLightTable, lightTable)
+                        .preferredColorScheme(lightTable ? .light : .dark)
                 }
             }
+            .font(.system(size: 10, weight: .medium, design: .monospaced))
+            .tracking(0.8)
 
             OpticalFilterSlotsRow(mounted: mounted, lightTable: lightTable) { selected in
                 mounted = selected
             }
             .equatable()
         }
+    }
+}
+
+/// A single row of lenses on the rail. A seated lens has an index on the
+/// barrel and a second, non-colour cue beneath its name.
+private struct InlineFilterLabel<Glass: View>: View {
+    let name: String
+    let active: Bool
+    let palette: OpticalPalette
+    @ViewBuilder let glass: Glass
+
+    var body: some View {
+        VStack(spacing: 4) {
+            glass
+                .frame(width: 32, height: 32)
+                .overlay(alignment: .top) {
+                    if active {
+                        Capsule().fill(FilmIdentity.signal).frame(width: 2, height: 5)
+                    }
+                }
+            Text(name)
+                .font(.system(size: 10, weight: active ? .semibold : .medium, design: .monospaced))
+                .foregroundStyle(active ? palette.ink : palette.inkSecondary)
+                .lineLimit(1)
+            Rectangle().fill(active ? palette.ink : Color.clear)
+                .frame(width: 16, height: 1.5)
+        }
+        .frame(maxWidth: .infinity)
+        .contentShape(Rectangle())
+    }
+}
+
+private struct BareFilterRing: View {
+    var body: some View {
+        Circle()
+            .fill(FilmIdentity.surface)
+            .overlay(Circle().strokeBorder(Color.white.opacity(0.22), lineWidth: 3))
+            .overlay(Circle().inset(by: 4).strokeBorder(Color.white.opacity(0.10), lineWidth: 0.75))
     }
 }
 
@@ -404,78 +452,31 @@ private struct OpticalFilterSlotsRow: View, Equatable {
 
     var body: some View {
         let p = OpticalPalette(lightTable: lightTable)
-        HStack(spacing: 6) {
-            bareSlot(p)
+        HStack(spacing: 0) {
+            Button {
+                if mounted != nil { onSelect(nil) }
+            } label: {
+                InlineFilterLabel(name: "Bare", active: mounted == nil, palette: p) { BareFilterRing() }
+            }
+            .accessibilityLabel("Bare lens")
+            .accessibilityAddTraits(mounted == nil ? .isSelected : [])
+
             ForEach(Self.quickFilters, id: \.self) { flt in
-                filterSlot(flt, palette: p)
-            }
-        }
-    }
-
-    private func bareSlot(_ p: OpticalPalette) -> some View {
-        let active = mounted == nil
-        return Button {
-            if mounted != nil { onSelect(nil) }
-        } label: {
-            VStack(spacing: 4) {
-                ZStack {
-                    Circle()
-                        .fill(Color(red: 0.08, green: 0.08, blue: 0.09))
-                        .overlay(Circle().strokeBorder(Color.white.opacity(0.22), lineWidth: 2.8))
-                        .overlay(Circle().inset(by: 3.2).strokeBorder(Color.white.opacity(0.08), lineWidth: 0.7))
-                        .frame(width: 30, height: 30)
-                }
-                Text("Bare")
-                    .font(.system(size: 8.5, weight: active ? .semibold : .medium, design: .monospaced))
-                    .foregroundStyle(active ? p.ink : p.inkSecondary)
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 6)
-            .background(active ? p.elevated : p.surface, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .strokeBorder(active ? p.invBg : p.line, lineWidth: active ? 1.1 : 0.7)
-            )
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Bare lens")
-    }
-
-    private func filterSlot(_ flt: LensFilter, palette p: OpticalPalette) -> some View {
-        let active = mounted == flt
-        return Button {
-            onSelect(active ? nil : flt)
-        } label: {
-            VStack(spacing: 4) {
-                ZStack {
-                    FilterRing(lens: flt, seated: false, lifting: active)
-                        .frame(width: 30, height: 30)
-                        .rotationEffect(.degrees(active ? 0 : -22))
-                    if active {
-                        Capsule(style: .continuous)
-                            .fill(p.coral)
-                            .frame(width: 2.2, height: 4.5)
-                            .shadow(color: p.coral.opacity(0.8), radius: 2.5)
-                            .offset(y: -12.8)
+                let active = mounted == flt
+                Button {
+                    onSelect(active ? nil : flt)
+                } label: {
+                    InlineFilterLabel(name: flt.rawValue, active: active, palette: p) {
+                        FilterRing(lens: flt, seated: false, inline: true)
+                            .rotationEffect(.degrees(active ? 0 : -22))
                     }
                 }
-                Text(flt.rawValue)
-                    .font(.system(size: 8.5, weight: active ? .semibold : .medium, design: .monospaced))
-                    .foregroundStyle(active ? p.ink : p.inkSecondary)
+                .accessibilityLabel(flt.rawValue + " " + flt.finish.name)
+                .accessibilityIdentifier("inline-filter-" + flt.rawValue)
+                .accessibilityAddTraits(active ? .isSelected : [])
             }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 6)
-            .background(active ? p.elevated : p.surface, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .strokeBorder(active ? p.invBg : p.line, lineWidth: active ? 1.1 : 0.7)
-            )
-            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(flt.rawValue + " " + flt.finish.name)
-        .accessibilityIdentifier("inline-filter-" + flt.rawValue)
     }
 }
 
@@ -507,7 +508,7 @@ struct BWWrattenBayInline: View {
 
     var body: some View {
         let p = OpticalPalette(lightTable: lightTable)
-        VStack(alignment: .leading, spacing: 7) {
+        VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text("WRATTEN CONTRAST FILTERS")
                     .font(.system(size: 9.5, weight: .medium, design: .monospaced))
@@ -517,10 +518,10 @@ struct BWWrattenBayInline: View {
                 Text(mounted.map { cutOnLabel($0) } ?? "BARE · 0 EV")
                     .font(.system(size: 9, weight: .medium, design: .monospaced))
                     .tracking(0.8)
-                    .foregroundStyle(mounted != nil ? p.signal : p.inkTertiary)
+                    .foregroundStyle(mounted != nil ? p.signal : p.inkSecondary)
             }
 
-            HStack(spacing: 6) {
+            HStack(spacing: 0) {
                 slot(nil, label: "Bare", palette: p)
                 ForEach(BWContrastFilter.allCases) { flt in
                     slot(flt, label: flt.shortTitle, palette: p)
@@ -534,49 +535,25 @@ struct BWWrattenBayInline: View {
         return Button {
             mounted = active && flt != nil ? nil : flt
         } label: {
-            VStack(spacing: 4) {
-                ZStack {
-                    if let flt {
-                        let tint = glassColor(flt)
-                        Circle()
-                            .fill(RadialGradient(
-                                colors: [tint.opacity(0.68), tint.opacity(0.32), Color.black.opacity(0.75)],
-                                center: .init(x: 0.35, y: 0.30),
-                                startRadius: 1,
-                                endRadius: 15
-                            ))
-                            .overlay(Circle().strokeBorder(Color(white: 0.22), lineWidth: 2.8))
-                            .overlay(Circle().inset(by: 3.0).strokeBorder(tint.opacity(0.75), lineWidth: 0.9))
-                            .frame(width: 30, height: 30)
-                        if active {
-                            Capsule(style: .continuous)
-                                .fill(p.signal)
-                                .frame(width: 2.2, height: 4.5)
-                                .shadow(color: p.signal.opacity(0.8), radius: 2.5)
-                                .offset(y: -12.8)
-                        }
-                    } else {
-                        Circle()
-                            .fill(Color(red: 0.08, green: 0.08, blue: 0.09))
-                            .overlay(Circle().strokeBorder(Color.white.opacity(0.22), lineWidth: 2.8))
-                            .overlay(Circle().inset(by: 3.2).strokeBorder(Color.white.opacity(0.08), lineWidth: 0.7))
-                            .frame(width: 30, height: 30)
-                    }
+            InlineFilterLabel(name: label, active: active, palette: p) {
+                if let flt {
+                    let tint = glassColor(flt)
+                    Circle()
+                        .fill(RadialGradient(
+                            colors: [tint.opacity(0.68), tint.opacity(0.32), Color.black.opacity(0.75)],
+                            center: .init(x: 0.35, y: 0.30),
+                            startRadius: 1,
+                            endRadius: 16
+                        ))
+                        .overlay(Circle().strokeBorder(Color(white: 0.22), lineWidth: 3))
+                        .overlay(Circle().inset(by: 3).strokeBorder(tint.opacity(0.75), lineWidth: 0.9))
+                } else {
+                    BareFilterRing()
                 }
-                Text(label)
-                    .font(.system(size: 8.5, weight: active ? .semibold : .medium, design: .monospaced))
-                    .foregroundStyle(active ? p.ink : p.inkSecondary)
             }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 6)
-            .background(active ? p.elevated : p.surface, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .strokeBorder(active ? p.invBg : p.line, lineWidth: active ? 1.1 : 0.7)
-            )
-            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(active ? .isSelected : [])
         .accessibilityLabel(flt.map { "Wratten filter \($0.title)" } ?? "Bare lens")
         .accessibilityIdentifier("inline-bw-filter-" + (flt?.rawValue ?? "bare"))
     }

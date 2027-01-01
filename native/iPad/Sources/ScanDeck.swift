@@ -62,7 +62,7 @@ struct ScanDeck: View {
     @State private var draftHistory: [ScanDraftSnapshot] = []
     @State private var draftFuture: [ScanDraftSnapshot] = []
 
-    // Milestone 4: Negative 4-Output Synchronized Comparison Grid
+    // Synchronized comparison of all negative outputs.
     private enum Display: Equatable {
         case single(ScanComparisonMode), outputs, pinned
     }
@@ -175,7 +175,7 @@ struct ScanDeck: View {
         let neg = base.material == "negative"
         let nativeOut = base.parentStock.defaultPaper ?? "endura"
         let startOut = base.scanOutputID
-        // Compare 4 starts with the saved finishes, including an untouched output.
+        // Comparison starts with the saved finishes, including an untouched output.
         let isFreshUntouched = !compareOutputs && start.isIdentity && base.scans[base.scanStorageKey] == nil
         let resolvedInitial = isFreshUntouched
             ? presetStore.resolveInitialScan(forOutput: startOut, existing: nil)
@@ -1494,7 +1494,7 @@ struct ScanDeck: View {
             ForEach(comparisonModes) { item in
                 compareButton(item.rawValue, id: item.rawValue.lowercased(), mode: .single(item), compact: compact)
             }
-            if isNegative { compareButton("4 Outputs", id: "outputs", mode: .outputs, compact: compact) }
+            if isNegative { compareButton("\(NegativeOutputCode.allCases.count) Outputs", id: "outputs", mode: .outputs, compact: compact) }
             if session.pinnedProof != nil { compareButton("Pinned", id: "pinned", mode: .pinned, compact: compact) }
         }
     }
@@ -1621,7 +1621,7 @@ struct ScanDeck: View {
         return GeometryReader { geo in
             let compactGrid = geo.size.width < 580
             VStack(spacing: 10) {
-                // Controls bar above the 2x2 grid
+                // Controls above the output grid
                 HStack(spacing: compactGrid ? 6 : 10) {
                     // Same settings vs Saved finishes picker
                     HStack(spacing: 2) {
@@ -1697,20 +1697,21 @@ struct ScanDeck: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
 
-                // Synchronized 2x2 grid of Endura, Crystal Archive, Kodak 2383, Lab Scan M
-                let rows: [[NegativeOutputCode]] = [
-                    [.endura, .crystalArchive],
-                    [.kodak2383, .labScanM],
-                ]
+                // Match the Mac comparison with all the rendered outputs, including Drum Scan.
+                let codes = NegativeOutputCode.allCases
+                let columns = compactGrid ? 2 : 3
+                let rows = stride(from: 0, to: codes.count, by: columns).map {
+                    Array(codes.dropFirst($0).prefix(columns))
+                }
                 VStack(spacing: 10) {
-                    ForEach(0..<2, id: \.self) { rowIndex in
+                    ForEach(rows.indices, id: \.self) { rowIndex in
                         HStack(spacing: 10) {
                             ForEach(rows[rowIndex]) { code in
                                 negativeOutputTileView(
                                     code: code,
                                     tile: tileByCode[code],
                                     fallbackEV: defaultEV,
-                                    compact: compactGrid
+                                    compact: geo.size.width / CGFloat(columns) < 340
                                 )
                             }
                         }

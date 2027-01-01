@@ -14,6 +14,7 @@ import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -43,6 +44,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.CameraAlt
@@ -89,6 +92,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -304,7 +309,7 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
                                 start = if (immersive) 0.dp else 14.dp,
                                 end = if (immersive) 0.dp else 14.dp,
                                 top = if (immersive) 0.dp else 12.dp,
-                                bottom = if (immersive) 0.dp else 54.dp,
+                                bottom = if (immersive) 0.dp else OpticalDockHeight + 16.dp,
                             )
                             .clipToBounds()
                             .pointerInput(pageFrame.id, isActivePage) {
@@ -498,7 +503,7 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
             // Corner optical fiducials inside the calibrated photo well
             if (!immersive) {
                 OpticalFiducialsOverlay(
-                    modifier = Modifier.padding(start = 6.dp, end = 6.dp, top = 6.dp, bottom = 46.dp),
+                    modifier = Modifier.padding(start = 6.dp, end = 6.dp, top = 6.dp, bottom = OpticalDockHeight + 10.dp),
                 )
             }
 
@@ -548,7 +553,8 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
                 OpticalFloatingDock(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
-                        .padding(bottom = 10.dp),
+                        .padding(horizontal = 8.dp, vertical = 8.dp)
+                        .horizontalScroll(rememberScrollState()),
                 ) {
                     OpticalDockButton(
                         label = "Fit",
@@ -657,6 +663,7 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
     }
 
     val controls: @Composable (Boolean, Boolean) -> Unit = { showFullRail, isWideRail ->
+        val inset = if (isWideRail) 20.dp else 16.dp
         // Optional split detail loupe
         if (!immersive && showSplitDetail && vm.activePreview != null) {
             val bmp = vm.activePreview!!
@@ -729,7 +736,7 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
 
                 // Slide Output Mode: Lightbox vs Lab Scan dual proofs
                 if (!showFilmstrip && stage == EditingStage.OUTPUT && stock.slide) {
-                    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = inset, vertical = 12.dp)) {
                         OpticalSectionHeader("01", "Slide viewing", "D50 ARCHIVAL")
                         Spacer(Modifier.height(6.dp))
                         key(frame.id) {
@@ -744,82 +751,44 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
                     HairlineDivider()
                 }
 
-                // CELL 1: Monumental Hero Readout + Live OpticalReticle (H&D / E-6 / Color Head)
+                // Give multiple axes the whole width so that control labels never fight the reticle.
                 if (!showFilmstrip && availableControls.isNotEmpty()) {
+                    val axes: @Composable () -> Unit = {
+                        DevelopmentAxes(
+                            stock, edit, stage, axis, displayVal,
+                            choose = {
+                                auditionVal = null
+                                lastAxis[stage] = it
+                            },
+                            precise = { showNumericDialog = true },
+                            openOutput = { selectedStage = EditingStage.OUTPUT },
+                            wide = isWideRail,
+                        )
+                    }
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                            .padding(horizontal = inset, vertical = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        val rangeText = String.format(
-                            Locale.US,
-                            "−%.1f … +%.1f%s",
-                            axis.limit,
-                            axis.limit,
-                            if (axis.ev) " EV" else "",
-                        )
-                        OpticalSectionHeader(
-                            index = "01",
-                            title = stock.controlTitle(axis, edit),
-                            trailing = rangeText,
-                        )
-
                         // Hero readout + Circular OpticalReticle
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                val heroFormatted = remember(displayVal) {
-                                    val v = if (abs(displayVal) < 0.005) 0.0 else displayVal
-                                    val sign = if (v > 0.0) "+" else if (v < 0.0) "−" else "+"
-                                    "$sign${String.format(Locale.US, "%.2f", abs(v))}"
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                OpticalSectionHeader("01", stock.controlTitle(axis, edit))
+                                if (availableControls.size == 1) {
+                                    axes()
+                                } else {
+                                    DevelopmentReadout(stock, edit, axis, displayVal, isWideRail) {
+                                        showNumericDialog = true
+                                    }
                                 }
-                                Row(
-                                    verticalAlignment = Alignment.Bottom,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .clickable { showNumericDialog = true }
-                                        .padding(end = 6.dp),
-                                ) {
-                                    Text(
-                                        text = heroFormatted,
-                                        fontSize = if (isWideRail) 44.sp else 38.sp,
-                                        fontWeight = FontWeight.Light,
-                                        letterSpacing = (-1.6).sp,
-                                        lineHeight = if (isWideRail) 44.sp else 38.sp,
-                                        color = palette.ink,
-                                        maxLines = 1,
-                                    )
-                                    Text(
-                                        text = if (axis.ev) "EV" else axis.displayName.uppercase(),
-                                        fontSize = 10.sp,
-                                        fontFamily = FontFamily.Monospace,
-                                        letterSpacing = 1.0.sp,
-                                        color = palette.ink2,
-                                        modifier = Modifier.padding(bottom = 5.dp),
-                                    )
-                                }
-
-                                // Axis selector row (preserves exact Develop / Output / Slide Calibration semantics!)
-                                DevelopmentAxes(
-                                    stock, edit, stage, axis, displayVal,
-                                    choose = {
-                                        auditionVal = null
-                                        lastAxis[stage] = it
-                                    },
-                                    precise = { showNumericDialog = true },
-                                    openOutput = { selectedStage = EditingStage.OUTPUT },
-                                )
                             }
 
-                            Spacer(Modifier.width(10.dp))
+                            Spacer(Modifier.width(12.dp))
 
                             // Live OpticalReticle: H&D / E-6 Reversal in Develop, interactive 2D Color Head in Output!
                             val reticleMode = if (stage == EditingStage.OUTPUT && stock.paper) {
@@ -855,9 +824,10 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
                             }
                             OpticalReticle(
                                 mode = reticleMode,
-                                size = if (isWideRail) 122.dp else 98.dp,
+                                size = if (isWideRail) 120.dp else 96.dp,
                             )
                         }
+                        if (availableControls.size > 1) axes()
 
                         // Output paper quick segmented switcher when on Output stage
                         if (stage == EditingStage.OUTPUT && stock.paper) {
@@ -1097,8 +1067,8 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(11.dp),
+                            .padding(horizontal = inset, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         OpticalSectionHeader(
                             index = "02",
@@ -1109,7 +1079,7 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
                             },
                         )
 
-                        // Archival 35mm Rebate Badge + Stock / Output Selector + Film Gate pills
+                        // Stock and output
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -1119,31 +1089,31 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
                                 stock = stock,
                                 modifier = Modifier.clickable { sheet = ActiveSheet.STOCK_FINISH },
                             )
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(7.dp),
-                            ) {
-                                if (stage == EditingStage.OUTPUT && stock.paper) {
-                                    OutputPicker(
-                                        stock = stock,
-                                        edit = edit,
-                                        stockName = edit.stockName(catalog),
-                                        modifier = Modifier.fillMaxWidth().height(42.dp),
-                                        update = { next -> vm.updateEdit(frame) { next } },
-                                        compare = {
-                                            compareOutputs = true
-                                            scanning = true
-                                        },
-                                    )
-                                } else {
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clickable { sheet = ActiveSheet.STOCK_FINISH },
-                                    ) {
+                            if (stage == EditingStage.OUTPUT && stock.paper) {
+                                OutputPicker(
+                                    stock = stock,
+                                    edit = edit,
+                                    stockName = edit.stockName(catalog),
+                                    modifier = Modifier.weight(1f).height(48.dp),
+                                    update = { next -> vm.updateEdit(frame) { next } },
+                                    compare = {
+                                        compareOutputs = true
+                                        scanning = true
+                                    },
+                                )
+                            } else {
+                                Row(
+                                    modifier = Modifier.weight(1f)
+                                        .clickable { sheet = ActiveSheet.STOCK_FINISH }
+                                        .heightIn(min = 48.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                         Text(
                                             text = edit.stockName(catalog),
                                             fontSize = 17.sp,
+                                            lineHeight = 20.sp,
                                             fontWeight = FontWeight.Medium,
                                             letterSpacing = (-0.35).sp,
                                             color = palette.ink,
@@ -1152,45 +1122,30 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
                                         )
                                         Text(
                                             text = stockSpec,
-                                            fontSize = 8.5.sp,
+                                            fontSize = 10.sp,
+                                            lineHeight = 14.sp,
                                             fontFamily = FontFamily.Monospace,
-                                            letterSpacing = 0.7.sp,
+                                            letterSpacing = 0.4.sp,
                                             color = if (diverged) palette.signal else palette.ink2,
-                                            maxLines = 1,
+                                            maxLines = 2,
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                     }
-                                }
-
-                                // 16mm / 36mm / 56mm / 90mm / 200mm film gate quick pills
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                ) {
-                                    listOf(16, 36, 56, 90, 200).forEach { mm ->
-                                        val active = abs(edit.finish.gateMm - mm) < 0.5
-                                        OpticalPill(
-                                            text = if (mm == 200) "8×10" else "${mm}mm",
-                                            active = active,
-                                            onClick = {
-                                                vm.updateEdit(frame) { it.copy(finish = it.finish.copy(gateMm = mm.toDouble())) }
-                                            },
-                                            modifier = Modifier.weight(1f),
-                                        )
-                                    }
+                                    Icon(Icons.Default.KeyboardArrowDown, null, tint = palette.ink2, modifier = Modifier.size(16.dp))
                                 }
                             }
                         }
 
-                        // 81λ Spectral Sensitivity Datasheet Card with live Wratten curve overlay
-                        SpectralSensitivityCard(
-                            stock = stock,
-                            mountedFilter = if (stock.isBW) null else edit.lens,
-                            mountedBWFilter = if (stock.isBW) edit.bwFilter else null,
-                        )
-
-                        // Inline physical machined optical filter bay (Color Bayonet vs B&W Wratten Contrast Glass)
                         if (!stock.isDigital) {
+                            FilmGateSelector(edit.finish.gateMm) { mm ->
+                                vm.updateEdit(frame) { it.copy(finish = it.finish.copy(gateMm = mm)) }
+                            }
+                            SpectralSensitivityCard(
+                                stock = stock,
+                                mountedFilter = if (stock.isBW) null else edit.lens,
+                                mountedBWFilter = if (stock.isBW) edit.bwFilter else null,
+                            )
+
                             if (stock.isBW) {
                                 BWWrattenBayInline(
                                     mounted = edit.bwFilter,
@@ -1213,8 +1168,9 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable { sheet = ActiveSheet.FILM_SETTINGS }
-                                    .padding(top = 2.dp),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    .heightIn(min = 48.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
                                 FinishMeterBar("GRAIN", edit.finish.grain, Modifier.weight(1f))
                                 FinishMeterBar("HALATION", edit.finish.halation, Modifier.weight(1f))
@@ -1229,49 +1185,37 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                            .padding(horizontal = inset, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Row(
+                                modifier = Modifier.weight(1f)
+                                    .clickable { sheet = ActiveSheet.LAB_TECH }
+                                    .heightIn(min = 48.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(9.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
-                                OpticalMeterSwitch(
-                                    checked = edit.assisted && !stock.isDigital,
-                                    enabled = !stock.isDigital,
-                                    onCheckedChange = { on -> vm.updateEdit(frame) { it.copy(assisted = on, frozen = null) } },
-                                )
+                                OpticalSectionHeader("03", "Lab Tech", modifier = Modifier.weight(1f))
+                                val status = if (edit.assisted && !stock.isDigital) "Active" else "Off"
                                 Text(
-                                    "Lab Tech",
-                                    fontSize = 13.5.sp,
+                                    text = "${edit.intent.title} · $status",
+                                    fontSize = 12.sp,
                                     fontWeight = FontWeight.Medium,
-                                    color = palette.ink,
-                                    modifier = Modifier.clickable { sheet = ActiveSheet.LAB_TECH },
-                                )
-                            }
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.clickable { sheet = ActiveSheet.LAB_TECH },
-                            ) {
-                                OpticalPill(
-                                    text = edit.intent.title,
-                                    active = false,
-                                    onClick = { sheet = ActiveSheet.LAB_TECH },
-                                )
-                                Text(
-                                    text = if (edit.assisted && !stock.isDigital) "ACTIVE" else "OFF",
-                                    fontSize = 9.sp,
-                                    fontFamily = FontFamily.Monospace,
-                                    letterSpacing = 1.0.sp,
                                     color = palette.ink2,
                                 )
+                                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = palette.ink2, modifier = Modifier.size(16.dp))
                             }
+                            OpticalMeterSwitch(
+                                checked = edit.assisted && !stock.isDigital,
+                                enabled = !stock.isDigital,
+                                onCheckedChange = { on -> vm.updateEdit(frame) { it.copy(assisted = on, frozen = null) } },
+                                modifier = Modifier.semantics { contentDescription = "Toggle Lab Tech" },
+                            )
                         }
 
                         if (availableControls.isNotEmpty()) {
@@ -1293,8 +1237,8 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
                                 containerColor = palette.invBg,
                                 contentColor = palette.invInk,
                             ),
-                            shape = RoundedCornerShape(7.dp),
-                            modifier = Modifier.fillMaxWidth().height(40.dp),
+                            shape = RoundedCornerShape(6.dp),
+                            modifier = Modifier.fillMaxWidth().height(48.dp),
                         ) {
                             Text(
                                 "Export + Recipe  ↗",
@@ -1396,7 +1340,7 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
                                 expanded = false
                                 vm.togglePick(frame.id)
                             })
-                            DropdownMenuItem(text = { Text("Shoot this stock", color = palette.signal) }, onClick = {
+                            DropdownMenuItem(text = { Text("Shoot this stock", color = palette.ink) }, onClick = {
                                 expanded = false
                                 vm.openCamera(fromEdit = edit)
                             })
@@ -1413,7 +1357,7 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
                         Icon(if (picked) Icons.Default.Flag else Icons.Default.OutlinedFlag, "Pick", tint = if (picked) palette.signal else palette.ink2, modifier = Modifier.size(17.dp))
                     }
                     IconButton(onClick = { vm.openCamera(fromEdit = edit) }, modifier = Modifier.size(32.dp)) {
-                        Icon(Icons.Default.CameraAlt, "Shoot this stock", tint = palette.signal, modifier = Modifier.size(17.dp))
+                        Icon(Icons.Default.CameraAlt, "Shoot this stock", tint = palette.ink2, modifier = Modifier.size(17.dp))
                     }
                 }
                 IconButton(onClick = { sheet = ActiveSheet.EXPORT }, modifier = Modifier.size(34.dp)) {
@@ -1447,12 +1391,13 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
                                 .weight(1f)
                                 .verticalScroll(rememberScrollState()),
                         ) {
-                            controls(!splitDeck, true)
+                            controls(!splitDeck, side >= 380.dp)
                         }
                     }
                 }
             } else {
                 val limit = maxHeight * 0.56f
+                val wide = maxWidth >= 380.dp
                 Column(Modifier.fillMaxSize()) {
                     tabs()
                     photograph(Modifier.weight(1f).fillMaxWidth())
@@ -1463,7 +1408,7 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
                             .background(palette.rail)
                             .verticalScroll(rememberScrollState()),
                     ) {
-                        controls(true, false)
+                        controls(true, wide)
                     }
                 }
             }

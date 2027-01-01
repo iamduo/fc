@@ -12,6 +12,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -25,6 +26,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -35,6 +38,8 @@ import studio.filmcomputer.android.core.Decision
 import studio.filmcomputer.android.core.Edit
 import studio.filmcomputer.android.core.PrintPaper
 import studio.filmcomputer.android.core.Stock
+import java.util.Locale
+import kotlin.math.abs
 
 /** Stages are navigation only. Keep the stored edit, control IDs and metering unchanged. */
 internal enum class EditingStage(val title: String) {
@@ -114,7 +119,7 @@ internal fun EditorStages(
                 Box(
                     Modifier
                         .weight(1f)
-                        .heightIn(min = 42.dp)
+                        .heightIn(min = 48.dp)
                         .testTag("stage-" + item.name.lowercase())
                         .semantics {
                             selected = active
@@ -151,12 +156,115 @@ internal fun EditorStages(
 }
 
 @Composable
+private fun AxisStatus(control: Control, edit: Edit) {
+    val palette = LocalOpticalPalette.current
+    if (control == Control.EXPOSURE && edit.autoExposure) {
+        Text("Auto", fontSize = 9.sp, fontFamily = FontFamily.Monospace, color = palette.signal)
+    }
+    if (control in edit.pins) {
+        Icon(Icons.Default.Lock, "Locked", tint = palette.ink2, modifier = Modifier.size(12.dp))
+    }
+}
+
+/** The number itself is the precise-entry button, also when there is no axis selector. */
+@Composable
+internal fun DevelopmentReadout(
+    stock: Stock, edit: Edit, axis: Control, value: Double, wide: Boolean, precise: () -> Unit,
+) {
+    val palette = LocalOpticalPalette.current
+    val formatted = remember(value) {
+        val v = if (abs(value) < 0.005) 0.0 else value
+        String.format(Locale.US, "%+.2f", v).replace('-', '−')
+    }
+    val fontSize = if (wide) 44.sp else 38.sp
+    Row(
+        modifier = Modifier
+            .heightIn(min = AxisHeaderHeight)
+            .semantics {
+                text = AnnotatedString(stock.controlTitle(axis, edit))
+                selected = true
+            }
+            .clickable(role = Role.Button, onClickLabel = "Enter precise value", onClick = precise),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = formatted,
+            fontSize = fontSize,
+            style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
+            fontWeight = FontWeight.Normal,
+            letterSpacing = (-1).sp,
+            modifier = Modifier.alignByBaseline(),
+            lineHeight = fontSize,
+            color = palette.ink,
+            maxLines = 1,
+        )
+        Text(
+            text = if (axis.ev) "EV" else "CC",
+            fontSize = 10.sp,
+            fontFamily = FontFamily.Monospace,
+            letterSpacing = 1.0.sp,
+            color = palette.ink2,
+            modifier = Modifier.alignByBaseline(),
+        )
+        AxisStatus(axis, edit)
+    }
+}
+
+@Composable
 internal fun DevelopmentAxes(
     stock: Stock, edit: Edit, stage: EditingStage, axis: Control,
     displayValue: Double, choose: (Control) -> Unit, precise: () -> Unit, openOutput: () -> Unit,
+    wide: Boolean = false,
 ) {
     val palette = LocalOpticalPalette.current
     val calibrating = stage == EditingStage.DEVELOP && stock.slide && axis in calibrationAxes
+    val controls = stock.axesFor(stage, calibrating)
+    if (controls.size == 1) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            DevelopmentReadout(stock, edit, axis, displayValue, wide, precise)
+            if (stage == EditingStage.DEVELOP && (stock.slide || stock.paper || stock.isBW)) {
+                val adjusted = if (stock.slide) edit.adjustedCalibration() else null
+                val output = if (stock.isBW) (edit.bwTone?.shortTitle ?: "Neutral")
+                    else PrintPaper.fromCode(edit.scanOutputId(stock))?.label ?: "Output"
+                Row(
+                    Modifier
+                        .heightIn(min = AxisHeaderHeight)
+                        .semantics {
+                            if (stock.slide) contentDescription = "Advanced Film Calibration"
+                            if (adjusted != null) stateDescription = "Calibration applied"
+                        }
+                        .clickable(role = Role.Button, onClickLabel = if (stock.slide) null else "Open Output") {
+                            if (stock.slide) choose(adjusted ?: Control.WARMTH)
+                            else openOutput()
+                        },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    if (adjusted != null) AdjustmentMark()
+                    if (!stock.slide) {
+                        Text("OUTPUT ·", color = palette.ink2, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+                    }
+                    Text(
+                        if (stock.slide) "Calibration" else output,
+                        color = palette.ink,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    Icon(
+                        Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        null,
+                        tint = palette.ink2,
+                        modifier = Modifier.size(15.dp),
+                    )
+                }
+            }
+        }
+        return
+    }
     Row(
         Modifier.fillMaxWidth().heightIn(min = AxisHeaderHeight),
         verticalAlignment = Alignment.CenterVertically,
@@ -180,7 +288,7 @@ internal fun DevelopmentAxes(
                 Text("Film Exposure", color = palette.ink2, fontSize = 11.5.sp, lineHeight = 14.sp)
             }
         }
-        stock.axesFor(stage, calibrating).forEach { control ->
+        controls.forEach { control ->
             val active = axis == control
             val value = if (active) displayValue else edit.offset(control)
             val pillShape = RoundedCornerShape(6.dp)
@@ -189,12 +297,12 @@ internal fun DevelopmentAxes(
                     .weight(if (control.ev) 1.45f else 1f)
                     .heightIn(min = AxisHeaderHeight)
                     .clip(pillShape)
-                    .background(if (active) palette.invBg else palette.surface)
+                    .background(if (active) palette.elev else Color.Transparent)
                     .semantics { selected = active }
                     .clickable(role = Role.Button, onClickLabel = if (active) "Enter precise value" else null) {
                         if (active) precise() else choose(control)
                     }
-                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                    .padding(horizontal = 4.dp, vertical = 4.dp),
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
@@ -203,7 +311,7 @@ internal fun DevelopmentAxes(
                     fontSize = 10.5.sp,
                     lineHeight = 13.sp,
                     fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                    color = if (active) palette.invInk else palette.ink2,
+                    color = if (active) palette.ink else palette.ink2,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -211,83 +319,16 @@ internal fun DevelopmentAxes(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    if (control == Control.EXPOSURE && edit.autoExposure) {
-                        Text(
-                            "Auto",
-                            fontSize = 8.5.sp,
-                            fontFamily = FontFamily.Monospace,
-                            color = if (active) palette.invSignal else palette.signal,
-                        )
-                    }
-                    if (control in edit.pins) {
-                        Icon(
-                            Icons.Default.Lock,
-                            null,
-                            tint = if (active) palette.invSignal else palette.ink3,
-                            modifier = Modifier.size(9.dp),
-                        )
-                    }
+                    AxisStatus(control, edit)
                     Text(
                         control.label(value, unit = active && control.ev),
                         fontSize = 10.sp,
                         lineHeight = 13.sp,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                        color = if (active) palette.invInk.copy(alpha = 0.85f) else palette.ink3,
+                        color = if (active) palette.ink else palette.ink2,
                     )
                 }
-            }
-        }
-        if (stage == EditingStage.DEVELOP && !calibrating && (stock.slide || stock.paper || stock.isBW)) {
-            val adjusted = if (stock.slide) edit.adjustedCalibration() else null
-            val output = if (stock.isBW) (edit.bwTone?.shortTitle ?: "Neutral") else PrintPaper.fromCode(edit.scanOutputId(stock))?.label ?: "Output"
-            val pillShape = RoundedCornerShape(6.dp)
-            Row(
-                Modifier
-                    .weight(1.38f)
-                    .heightIn(min = AxisHeaderHeight)
-                    .clip(pillShape)
-                    .background(palette.surface)
-                    .semantics {
-                        if (stock.slide) contentDescription = "Advanced Film Calibration"
-                        if (adjusted != null) stateDescription = "Calibration applied"
-                    }
-                    .clickable(role = Role.Button, onClickLabel = if (stock.slide) null else "Open Output") {
-                        if (stock.slide) choose(adjusted ?: Control.WARMTH)
-                        else openOutput()
-                    }
-                    .padding(horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.End),
-            ) {
-                if (adjusted != null) AdjustmentMark()
-                Column(horizontalAlignment = Alignment.End) {
-                    if (stock.slide) {
-                        Text(
-                            "ADVANCED",
-                            color = palette.ink3,
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 8.sp,
-                            lineHeight = 11.sp,
-                            letterSpacing = 0.7.sp,
-                        )
-                    }
-                    Text(
-                        if (stock.slide) "Film Calibration" else output,
-                        color = palette.ink,
-                        fontSize = 11.sp,
-                        lineHeight = 14.sp,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                Icon(
-                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                    null,
-                    tint = palette.ink2,
-                    modifier = Modifier.size(15.dp),
-                )
             }
         }
     }

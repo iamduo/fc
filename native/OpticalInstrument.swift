@@ -16,43 +16,64 @@ struct OpticalSectionHeader: View {
     var action: (() -> Void)? = nil
     @Environment(\.opticalLightTable) private var lightTable
 
+    private func heading(_ p: OpticalPalette) -> Text {
+        // Only the register number is a fiducial. Plain headings don't need an accent.
+        guard title.prefix(2).allSatisfy(\.isNumber), title.dropFirst(2).hasPrefix(" / ") else {
+            return Text(title)
+        }
+        return Text("\(Text(title.prefix(2)).foregroundColor(p.signal))\(title.dropFirst(2))")
+    }
+
     var body: some View {
         let p = OpticalPalette(lightTable: lightTable)
         HStack(spacing: 8) {
-            Text(title)
-                .font(.system(size: 9.5, weight: .medium, design: .monospaced))
-                .tracking(1.1)
-                .foregroundStyle(p.inkSecondary)
+            heading(p)
+                .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                .tracking(0.9)
+                .foregroundStyle(p.ink)
+                .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 4)
             if !detail.isEmpty {
                 if let action {
                     Button(action: action) {
                         Text(detail)
-                            .font(.system(size: 9.5, weight: .medium, design: .monospaced))
-                            .tracking(1.0)
-                            .foregroundStyle(p.ink)
+                            .font(.system(size: 10, weight: .medium, design: .monospaced))
+                            .tracking(0.8)
+                            .foregroundStyle(p.inkSecondary)
+                            .frame(minHeight: opticalTargetHeight)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                 } else {
                     Text(detail)
                         .font(.system(size: 9.5, weight: .medium, design: .monospaced))
-                        .tracking(1.0)
+                        .tracking(0.8)
                         .foregroundStyle(p.inkSecondary)
                 }
             }
         }
         .textCase(.uppercase)
         .lineLimit(1)
+        .minimumScaleFactor(0.85)
     }
+}
+
+private var opticalTargetHeight: CGFloat {
+    #if os(iOS)
+    44
+    #else
+    28
+    #endif
 }
 
 struct OpticalModeToggle: View {
     @Binding var lightTable: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let p = OpticalPalette(lightTable: lightTable)
         Button {
-            withAnimation(.easeInOut(duration: 0.18)) { lightTable.toggle() }
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) { lightTable.toggle() }
         } label: {
             HStack(spacing: 7) {
                 Circle()
@@ -70,13 +91,18 @@ struct OpticalModeToggle: View {
                     )
                     .overlay(Circle().strokeBorder(p.lineStrong, lineWidth: 0.8))
                     .frame(width: 9.5, height: 9.5)
-                Text(lightTable ? "LIGHT TABLE" : "DARKROOM")
-                    .font(.system(size: 9.5, weight: .medium, design: .monospaced))
-                    .tracking(1.0)
-                    .foregroundStyle(p.inkSecondary)
+                ViewThatFits(in: .horizontal) {
+                    Text(lightTable ? "LIGHT TABLE" : "DARKROOM")
+                        .font(.system(size: 9.5, weight: .medium, design: .monospaced))
+                        .tracking(1)
+                        .foregroundStyle(p.inkSecondary)
+                        .lineLimit(1)
+                        .frame(width: 76, alignment: .leading)
+                    Color.clear.frame(width: 0, height: 0)
+                }
             }
             .padding(.horizontal, 8)
-            .padding(.vertical, 5)
+            .frame(minWidth: opticalTargetHeight, minHeight: opticalTargetHeight)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -97,21 +123,22 @@ struct OpticalHairline: View {
     }
 }
 
-// MARK: - Precision Monochrome Meter Switch (reserves Coral strictly for measurement fiducials)
+// MARK: - Meter switch and format selector
 
 struct OpticalMeterSwitch: View {
     let isOn: Bool
     let action: () -> Void
     @Environment(\.opticalLightTable) private var lightTable
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let p = OpticalPalette(lightTable: lightTable)
         Button(action: action) {
             ZStack(alignment: isOn ? .trailing : .leading) {
-                Capsule(style: .continuous)
+                Capsule()
                     .fill(isOn ? p.invBg : p.elevated)
                     .overlay(
-                        Capsule(style: .continuous)
+                        Capsule()
                             .strokeBorder(isOn ? p.invBg : p.lineStrong, lineWidth: 0.9)
                     )
                 Circle()
@@ -120,16 +147,58 @@ struct OpticalMeterSwitch: View {
                     .padding(3)
             }
             .frame(width: 38, height: 20)
-            .animation(.easeOut(duration: 0.15), value: isOn)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: isOn)
+            .frame(minWidth: opticalTargetHeight, minHeight: opticalTargetHeight)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityValue(isOn ? "On" : "Off")
+    }
+}
+
+struct OpticalFormatSelector: View {
+    let gates: [Int]
+    let selected: Double
+    let onSelect: (Int) -> Void
+    @Environment(\.opticalLightTable) private var lightTable
+
+    var body: some View {
+        let p = OpticalPalette(lightTable: lightTable)
+        HStack(spacing: 0) {
+            ForEach(gates, id: \.self) { mm in
+                let active = Double(mm) == selected
+                Button { onSelect(mm) } label: {
+                    Text(active ? "\(mm) mm" : "\(mm)")
+                        .font(.system(size: 10, weight: active ? .semibold : .regular, design: .monospaced))
+                        .foregroundStyle(active ? p.ink : p.inkSecondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                        .frame(maxWidth: .infinity, minHeight: opticalTargetHeight)
+                        .background {
+                            if active {
+                                RoundedRectangle(cornerRadius: 4, style: .continuous).fill(p.elevated)
+                                    .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                        .strokeBorder(p.lineStrong, lineWidth: 0.75))
+                                    .padding(2)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("rail-gate-\(mm)")
+                .accessibilityLabel("Format \(mm) mm")
+                .accessibilityAddTraits(active ? .isSelected : [])
+                .help("Use the \(mm) mm film gate")
+            }
+        }
+        .background(p.surface, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(p.line, lineWidth: 0.75))
     }
 }
 
 // MARK: - 3-Column Archival Telemetry Ledger
 
-struct OpticalLedgerItem: Identifiable {
-    let id = UUID()
+struct OpticalLedgerItem {
     let label: String
     let value: String
     var tint: Color? = nil
@@ -141,27 +210,29 @@ struct OpticalLedger: View {
 
     var body: some View {
         let p = OpticalPalette(lightTable: lightTable)
-        HStack(spacing: 8) {
-            ForEach(items) { item in
-                VStack(alignment: .leading, spacing: 2.5) {
+        HStack(spacing: 0) {
+            ForEach(items.indices, id: \.self) { index in
+                let item = items[index]
+                if index > 0 { OpticalHairline(vertical: true).frame(height: 28) }
+                VStack(alignment: .leading, spacing: 4) {
                     Text(item.label)
-                        .font(.system(size: 8.5, weight: .medium, design: .monospaced))
-                        .tracking(1.0)
-                        .foregroundStyle(item.tint ?? p.inkSecondary)
+                        .font(.system(size: 9, weight: .medium, design: .monospaced))
+                        .tracking(0.9)
+                        .foregroundStyle(p.inkSecondary)
                         .lineLimit(1)
                     Text(item.value)
-                        .font(.system(size: 11.5, weight: .medium, design: .monospaced).monospacedDigit())
-                        .foregroundStyle(p.ink)
+                        .font(.system(size: 13, weight: .medium, design: .monospaced).monospacedDigit())
+                        .foregroundStyle(item.tint ?? p.ink)
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.leading, index == 0 ? 0 : 12)
+                .accessibilityElement(children: .combine)
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 9)
-        .background(p.surface, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(p.line, lineWidth: 0.8))
+        .frame(minHeight: opticalTargetHeight)
+        .contentShape(Rectangle())
     }
 }
 
@@ -228,7 +299,7 @@ private struct ArchivalRebateBadgeBody: View, Equatable {
 
     var body: some View {
         let p = OpticalPalette(lightTable: lightTable)
-        VStack(spacing: 5) {
+        VStack(spacing: 4) {
             sprockets(p.lineStrong)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 2) {
@@ -241,31 +312,30 @@ private struct ArchivalRebateBadgeBody: View, Equatable {
                 .foregroundStyle(diverged ? p.coral : p.inkSecondary)
 
                 Text(speed)
-                    .font(.system(size: speed.count >= 4 ? 20 : 25, weight: .medium).monospacedDigit())
-                    .tracking(-0.8)
+                    .font(.system(size: 22, weight: .medium).monospacedDigit())
+                    .tracking(-0.4)
                     .foregroundStyle(p.ink)
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
             }
-            .padding(.vertical, 2)
             sprockets(p.lineStrong)
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 6)
-        .frame(width: 88)
-        .background(p.surface, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+        .frame(width: 84)
+        .background(p.surface, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .strokeBorder(diverged ? p.coral.opacity(0.65) : p.lineStrong, lineWidth: 0.9)
+            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                .strokeBorder(diverged ? p.coral.opacity(0.65) : p.line, lineWidth: 0.75)
         )
     }
 
     private func sprockets(_ color: Color) -> some View {
         HStack(spacing: 4) {
-            ForEach(0..<5, id: \.self) { _ in
+            ForEach(0..<7, id: \.self) { _ in
                 RoundedRectangle(cornerRadius: 1)
                     .fill(color)
-                    .frame(height: 3)
+                    .frame(height: 4)
             }
         }
     }
@@ -330,7 +400,7 @@ struct OpticalReticleView: View {
                 )
             }
 
-            // Outer Optical Coral calibration index chevron
+            // Outer calibration index chevron
             let norm: Double
             switch mode {
             case .sensitometer(let ev, let dom, _):
@@ -352,7 +422,7 @@ struct OpticalReticleView: View {
             chevron.addLine(to: CGPoint(x: 2.6, y: -rOut - 0.5))
             chevron.addLine(to: CGPoint(x: 0, y: -rOut + 6.2))
             chevron.closeSubpath()
-            needleCtx.fill(chevron, with: .color(p.coral))
+            needleCtx.fill(chevron, with: .color(FilmIdentity.signal))
 
             // Inner glass reticle chamber
             let innerR = min(w, h) * 0.355
@@ -377,13 +447,13 @@ struct OpticalReticleView: View {
 
                 switch mode {
                 case .sensitometer(let ev, _, let slide):
-                    drawSensitometer(in: &layer, center: c, innerR: innerR, ev: ev, slide: slide, coral: p.coral)
+                    drawSensitometer(in: &layer, center: c, innerR: innerR, ev: ev, slide: slide, coral: FilmIdentity.signal)
                 case .colorHead(let warmth, let tint, _, _):
-                    drawColorHead(in: &layer, center: c, innerR: innerR, warmth: warmth, tint: tint, coral: p.coral)
+                    drawColorHead(in: &layer, center: c, innerR: innerR, warmth: warmth, tint: tint, coral: FilmIdentity.signal)
                 case .toneLoupe(let ev, let contrast, let shadows, let highlights):
                     drawToneLoupe(in: &layer, center: c, innerR: innerR, ev: ev, contrast: contrast, shadows: shadows, highlights: highlights)
                 case .horizon(let deg):
-                    drawHorizon(in: &layer, center: c, innerR: innerR, degrees: deg, coral: p.coral)
+                    drawHorizon(in: &layer, center: c, innerR: innerR, degrees: deg, coral: FilmIdentity.signal)
                 }
             }
         }
@@ -404,7 +474,7 @@ struct OpticalReticleView: View {
     private func drawSensitometer(in ctx: inout GraphicsContext, center c: CGPoint, innerR: CGFloat, ev: Double, slide: Bool, coral: Color) {
         let pad: CGFloat = 9
         let x0 = c.x - innerR + pad, x1 = c.x + innerR - pad
-        let y0 = c.y + innerR - 15, y1 = c.y - innerR + 11
+        let y0 = c.y + innerR * 0.70, y1 = c.y - innerR * 0.70
         let shift = ev / 6.0
         let channels: [(Color, Double, Double)] = [
             (Color(red: 0.369, green: 0.741, blue: 1.0).opacity(0.76), -0.045, 6.6),
@@ -434,11 +504,6 @@ struct OpticalReticleView: View {
         ctx.stroke(guide, with: .color(coral.opacity(0.45)), lineWidth: 0.8)
         ctx.fill(Path(ellipseIn: CGRect(x: mx - 2.4, y: my - 2.4, width: 4.8, height: 4.8)), with: .color(coral))
         ctx.stroke(Path(ellipseIn: CGRect(x: mx - 4.8, y: my - 4.8, width: 9.6, height: 9.6)), with: .color(.white.opacity(0.85)), lineWidth: 0.9)
-
-        let stamp = Text(slide ? "E-6 D-LOG H" : "H&D CURVE")
-            .font(.system(size: 6.8, weight: .medium, design: .monospaced))
-            .foregroundStyle(Color.white.opacity(0.46))
-        ctx.draw(stamp, at: CGPoint(x: c.x, y: c.y + innerR - 6.5))
     }
 
     private func drawColorHead(in ctx: inout GraphicsContext, center c: CGPoint, innerR: CGFloat, warmth: Double, tint: Double, coral: Color) {
@@ -532,14 +597,41 @@ struct SpectralSensitivityCard: View {
     let mountedFilter: LensFilter?
     var mountedBWFilter: BWContrastFilter? = nil
     var chartHeight: CGFloat = 62
+    var compact = false
     @Environment(\.opticalLightTable) private var lightTable
+    @State private var showingPlot = false
 
     var body: some View {
+        if compact {
+            Button { showingPlot = true } label: {
+                plot(height: 32, thumbnail: true)
+                    .frame(width: 72)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Spectral sensitivity")
+            .accessibilityHint("Show the full wavelength scale")
+            .help("Show spectral sensitivity from 380 to 780 nm")
+            .popover(isPresented: $showingPlot) {
+                plot(height: 108, thumbnail: false)
+                    .frame(width: 320)
+                    .padding(12)
+                    .background(OpticalPalette(lightTable: lightTable).rail)
+                    .environment(\.opticalLightTable, lightTable)
+                    .preferredColorScheme(lightTable ? .light : .dark)
+            }
+        } else {
+            plot(height: chartHeight, thumbnail: false)
+        }
+    }
+
+    private func plot(height: CGFloat, thumbnail: Bool) -> some View {
         SpectralSensitivityBody(
             stockID: stockID,
             mountedFilter: mountedFilter,
             mountedBWFilter: mountedBWFilter,
-            chartHeight: chartHeight,
+            chartHeight: height,
+            thumbnail: thumbnail,
             lightTable: lightTable
         )
         .equatable()
@@ -551,6 +643,7 @@ private struct SpectralSensitivityBody: View, Equatable {
     let mountedFilter: LensFilter?
     let mountedBWFilter: BWContrastFilter?
     let chartHeight: CGFloat
+    let thumbnail: Bool
     let lightTable: Bool
 
     private var isBWStock: Bool {
@@ -634,33 +727,53 @@ private struct SpectralSensitivityBody: View, Equatable {
 
     var body: some View {
         let p = OpticalPalette(lightTable: lightTable)
-        let headerRight: String = {
-            if isBWStock {
-                return mountedBWFilter.map { "380 — 780 NM · \($0.title.uppercased())" } ?? "380 — 780 NM · SILVER HALIDE"
+        // Keep the plot on a fixed dark surround, including its grid and curve inks.
+        let well = OpticalPalette(lightTable: false)
+        let filterName = isBWStock ? mountedBWFilter?.shortTitle : mountedFilter?.rawValue
+        VStack(spacing: 4) {
+            HStack(spacing: 8) {
+                if thumbnail {
+                    Text("81λ")
+                    Spacer(minLength: 0)
+                    Image(systemName: "arrow.up.right")
+                } else {
+                    Text("SPECTRAL SENSITIVITY")
+                    Spacer(minLength: 0)
+                    if let filterName {
+                        Text(filterName).foregroundStyle(FilmIdentity.signal)
+                    }
+                    Text("81λ")
+                }
             }
-            return mountedFilter.map { "380 — 780 NM · \($0.rawValue) CURVE" } ?? "380 — 780 NM"
-        }()
-        VStack(alignment: .leading, spacing: 5) {
-            HStack {
-                Text("81λ SPECTRAL SENSITIVITY")
-                Spacer()
-                Text(headerRight)
-            }
-            .font(.system(size: 8.5, weight: .medium, design: .monospaced))
+            .font(.system(size: 9, weight: .medium, design: .monospaced))
             .tracking(0.9)
-            .foregroundStyle(p.inkSecondary)
+            .foregroundStyle(well.inkSecondary)
+            .lineLimit(1)
 
             Canvas { ctx, size in
-                let w = size.width, h = size.height
-                for i in 1..<8 {
-                    let x = w * CGFloat(i) / 8.0
-                    var g = Path(); g.move(to: CGPoint(x: x, y: 2)); g.addLine(to: CGPoint(x: x, y: h - 2))
-                    ctx.stroke(g, with: .color(p.line), lineWidth: 0.6)
-                }
-                for j in 1..<3 {
-                    let y = h * CGFloat(j) / 3.0
-                    var g = Path(); g.move(to: CGPoint(x: 0, y: y)); g.addLine(to: CGPoint(x: w, y: y))
-                    ctx.stroke(g, with: .color(p.line), lineWidth: 0.6)
+                let w = size.width, h = chartHeight
+                if !thumbnail {
+                    // The 81 samples span 380…780 nm. Ticks, labels and curves share that origin.
+                    for nm in stride(from: 400, through: 750, by: 50) {
+                        let x = w * CGFloat(nm - 380) / 400
+                        let major = nm.isMultiple(of: 100)
+                        var tick = Path()
+                        tick.move(to: CGPoint(x: x, y: major ? 0 : h - 3))
+                        tick.addLine(to: CGPoint(x: x, y: h + 1))
+                        ctx.stroke(tick, with: .color(well.ink.opacity(major ? 0.16 : 0.3)), lineWidth: 0.75)
+                        if major {
+                            let value = Text("\(nm)").font(.system(size: 9, design: .monospaced))
+                                .foregroundStyle(well.inkSecondary)
+                            ctx.draw(value, at: CGPoint(x: x, y: h + 9))
+                        }
+                    }
+                    ctx.draw(Text("nm").font(.system(size: 9, design: .monospaced)).foregroundStyle(well.inkSecondary),
+                             at: CGPoint(x: w, y: h + 9), anchor: .trailing)
+                    for j in 1..<3 {
+                        let y = h * CGFloat(j) / 3.0
+                        var g = Path(); g.move(to: CGPoint(x: 0, y: y)); g.addLine(to: CGPoint(x: w, y: y))
+                        ctx.stroke(g, with: .color(well.line), lineWidth: 0.6)
+                    }
                 }
 
                 if isBWStock {
@@ -676,8 +789,8 @@ private struct SpectralSensitivityBody: View, Equatable {
                     }
                     area.addLine(to: CGPoint(x: w, y: h - 2))
                     area.closeSubpath()
-                    ctx.fill(area, with: .color(p.ink.opacity(0.14)))
-                    ctx.stroke(line, with: .color(p.ink.opacity(0.88)), lineWidth: 1.4)
+                    ctx.fill(area, with: .color(well.ink.opacity(0.08)))
+                    ctx.stroke(line, with: .color(well.ink.opacity(0.88)), lineWidth: 1.4)
 
                     if let bw = mountedBWFilter {
                         var tr = Path()
@@ -690,7 +803,7 @@ private struct SpectralSensitivityBody: View, Equatable {
                         ctx.stroke(tr, with: .color(wrattenColor(bw)), style: StrokeStyle(lineWidth: 1.45, dash: [4, 3]))
                     }
                 } else {
-                    let colors = [p.blueRay, p.greenRay, p.redRay]
+                    let colors = [well.blueRay, well.greenRay, well.redRay]
                     for (idx, pk) in peaks.enumerated() {
                         var area = Path()
                         var line = Path()
@@ -705,8 +818,8 @@ private struct SpectralSensitivityBody: View, Equatable {
                         }
                         area.addLine(to: CGPoint(x: w, y: h - 2))
                         area.closeSubpath()
-                        ctx.fill(area, with: .color(colors[idx].opacity(0.12)))
-                        ctx.stroke(line, with: .color(colors[idx].opacity(0.88)), lineWidth: 1.2)
+                        ctx.fill(area, with: .color(colors[idx].opacity(0.06)))
+                        ctx.stroke(line, with: .color(colors[idx].opacity(0.88)), lineWidth: 1.1)
                     }
 
                     if let flt = mountedFilter {
@@ -717,27 +830,17 @@ private struct SpectralSensitivityBody: View, Equatable {
                             let pt = CGPoint(x: CGFloat(t) * w, y: h - 3 - CGFloat(v) * (h - 8))
                             if s == 0 { tr.move(to: pt) } else { tr.addLine(to: pt) }
                         }
-                        ctx.stroke(tr, with: .color(p.ink.opacity(0.82)), style: StrokeStyle(lineWidth: 1.25, dash: [4, 3]))
+                        ctx.stroke(tr, with: .color(well.ink.opacity(0.82)), style: StrokeStyle(lineWidth: 1.25, dash: [4, 3]))
                     }
                 }
             }
-            .frame(height: chartHeight)
-
-            RoundedRectangle(cornerRadius: 1)
-                .fill(LinearGradient(gradient: OpticalPalette.visibleSpectrum, startPoint: .leading, endPoint: .trailing))
-                .frame(height: 2)
-                .opacity(0.88)
-
-            HStack {
-                Text("400"); Spacer(); Text("500"); Spacer(); Text("600"); Spacer(); Text("700 NM")
-            }
-            .font(.system(size: 7.5, design: .monospaced))
-            .foregroundStyle(p.inkTertiary)
+            .frame(height: chartHeight + (thumbnail ? 0 : 14))
         }
-        .padding(.horizontal, 11)
-        .padding(.vertical, 9)
-        .background(p.surface, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(p.line, lineWidth: 0.8))
+        .padding(.horizontal, thumbnail ? 6 : 12)
+        .padding(.vertical, thumbnail ? 6 : 8)
+        .background(p.reticleWell, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .accessibilityElement(children: .combine)
+        .accessibilityValue("380 to 780 nanometers, 81 samples")
     }
 }
 
@@ -771,15 +874,47 @@ struct OpticalFloatingDock<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
-        HStack(spacing: 3) {
+        let shape = Capsule(style: .continuous)
+        HStack(spacing: 2) {
             content
         }
-        .padding(.horizontal, 6)
-        .padding(.vertical, 5)
-        .background(Color(red: 0.062, green: 0.062, blue: 0.076).opacity(0.88), in: Capsule(style: .continuous))
-        .overlay(Capsule(style: .continuous).strokeBorder(Color.white.opacity(0.16), lineWidth: 0.85))
-        .shadow(color: .black.opacity(0.50), radius: 14, y: 6)
+        .padding(4)
+        .background(Color(red: 0.062, green: 0.062, blue: 0.078).opacity(0.84), in: shape)
+        .background(.ultraThinMaterial, in: shape)
+        .overlay(shape.strokeBorder(Color.white.opacity(0.14), lineWidth: 0.75))
+        .shadow(color: .black.opacity(0.24), radius: 8, y: 4)
         .environment(\.colorScheme, .dark)
+    }
+}
+
+struct OpticalDockButton: View {
+    let title: String
+    var icon: String? = nil
+    var active: Bool
+    var indicator = false
+    let action: () -> Void
+
+    var body: some View {
+        let ink = OpticalPalette(lightTable: false).ink
+        Button(action: action) {
+            HStack(spacing: 4) {
+                if let icon {
+                    Image(systemName: icon).font(.system(size: 11, weight: .medium))
+                }
+                Text(title)
+                    .font(.system(size: 10, weight: .medium, design: .monospaced))
+                    .tracking(0.8)
+                if indicator { Circle().fill(FilmIdentity.signal).frame(width: 5, height: 5) }
+            }
+            .lineLimit(1)
+            .foregroundStyle(active ? ink : ink.opacity(0.72))
+            .padding(.horizontal, 10)
+            .frame(minWidth: opticalTargetHeight, minHeight: opticalTargetHeight)
+            .background(active ? ink.opacity(0.16) : Color.clear, in: Capsule())
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(active ? .isSelected : [])
     }
 }
 
@@ -897,6 +1032,7 @@ struct OpticalPrimaryButton: View {
     var icon: String? = nil
     var disabled: Bool = false
     var height: CGFloat = 34
+    var fullWidth = false
     let action: () -> Void
     @Environment(\.opticalLightTable) private var lightTable
 
@@ -909,6 +1045,7 @@ struct OpticalPrimaryButton: View {
             }
             .foregroundStyle(p.invInk)
             .padding(.horizontal, 14)
+            .frame(maxWidth: fullWidth ? .infinity : nil)
             .frame(height: height)
             .background(p.invBg, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))

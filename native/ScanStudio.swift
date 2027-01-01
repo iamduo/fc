@@ -1092,7 +1092,7 @@ struct ScanStudio: View {
                 }
             }
             if s.isNegative {
-                modeButton("4 Outputs", selected: s.showOutputsGrid) { s.showGrid() }
+                modeButton("\(NegativeOutputCode.allCases.count) Outputs", selected: s.showOutputsGrid) { s.showGrid() }
                     .help("Compare Endura, Crystal Archive, Kodak 2383 and Lab Scan M")
             }
             if m.pinnedProof != nil {

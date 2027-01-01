@@ -22,7 +22,10 @@ import AppKit
         let edit = studio.edit, balance = studio.values
         studio.placeScale(point)
         studio.inStockLab = true
-        let root = StockLab(m: studio,titleInset: 22,session: session)
+        let lightTable = UserDefaults.standard.bool(forKey: "opticalLightTable")
+        let root = StockLab(m: studio, titleInset: 22, session: session)
+            .environment(\.opticalLightTable, lightTable)
+            .preferredColorScheme(lightTable ? .light : .dark)
         let host = NSHostingView(rootView: root)
         let bounds = NSRect(x: 0,y: 0,width: 1280,height: 850)
         let window = NSWindow(contentRect: bounds,styleMask: [.borderless],backing: .buffered,defer: false)
@@ -109,7 +112,9 @@ import AppKit
         precondition(!originalSlide.assist && originalSlide.effectiveSlideView == "lightbox")
         studio.inStockLab = true
         let draft = LabSession([:])
-        window.contentView = NSHostingView(rootView: StockLab(m: studio, titleInset: 22, session: draft))
+        window.contentView = NSHostingView(rootView: StockLab(m: studio, titleInset: 22, session: draft)
+            .environment(\.opticalLightTable, lightTable)
+            .preferredColorScheme(lightTable ? .light : .dark))
         func waitForSlide() throws {
             try wait("slide draft") { draft.ready || !draft.error.isEmpty }
             if !draft.error.isEmpty { throw Problem(draft.error) }

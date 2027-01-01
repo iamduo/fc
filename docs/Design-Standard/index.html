@@ -560,7 +560,7 @@
     display: inline-flex; align-items: center; gap: 2px; padding: 4px; border-radius: 999px;
     background: var(--glass); border: 1px solid var(--glass-line);
     backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
-    box-shadow: 0 10px 28px rgba(0,0,0,0.48);
+    box-shadow: 0 4px 8px rgba(0,0,0,0.24);
   }
   .dock-btn {
     display: inline-flex; align-items: center; gap: 5px;
@@ -569,7 +569,7 @@
     color: rgba(255,255,255,0.75); transition: all 0.14s ease;
   }
   .dock-btn:hover { color: #FFF; }
-  .dock-btn.active { background: #F3F2EE; color: #0A0A0C; font-weight: 650; }
+  .dock-btn.active { background: rgba(243,242,238,0.16); color: #F3F2EE; }
   .dock-btn .dot { width: 5px; height: 5px; border-radius: 50%; background: var(--well-signal); }
   .dock-sep { width: 1px; height: 14px; background: rgba(255,255,255,0.16); margin: 0 3px; }
 
@@ -588,10 +588,28 @@
 
   .ledger {
     display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
-    border-radius: 8px; background: var(--bg); border: 1px solid var(--line); overflow: hidden;
   }
   .ledger-cell { padding: 9px 11px; border-right: 1px solid var(--line); }
-  .ledger-cell:last-child { border-right: 0; }
+  .ledger-cell:first-child { padding-left: 0; }
+  .ledger-cell:last-child { border-right: 0; padding-right: 0; }
+  .wb-label { font: 600 10px var(--font-mono); letter-spacing: 0.09em; }
+  .wb-label span { color: var(--signal); }
+  .wb-gates {
+    display: grid; grid-template-columns: repeat(8, 1fr); padding: 2px;
+    border-radius: 6px; background: var(--surface); border: 1px solid var(--line);
+  }
+  .wb-gates button {
+    padding: 0; height: 28px; font: 10px var(--font-mono); color: var(--ink-2);
+    border-radius: 4px; border: 1px solid transparent;
+  }
+  .wb-gates button:hover { color: var(--ink); }
+  .wb-gates button[aria-pressed="true"] {
+    color: var(--ink); border-color: var(--line-strong); background: var(--elev); font-weight: 600;
+  }
+  .wb-gates button[aria-pressed="true"]::after { content: " mm"; font-size: 8px; }
+  .spectral-axis { display: grid; grid-template-columns: repeat(20, 1fr); color: #8C8C92; font: 10px var(--font-mono); }
+  .spectral-axis span { justify-self: start; transform: translateX(-50%); }
+  .spectral-axis span:last-child { justify-self: end; transform: none; }
   .ledger-cell .k { font-family: var(--font-mono); font-size: 8.5px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--ink-2); }
   .ledger-cell .v { font-family: var(--font-mono); font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; margin-top: 2px; }
   .ledger-cell .v.gold { color: var(--signal); }
@@ -1132,7 +1150,7 @@
       </div>
       <h2>Anatomy of the Optical Workbench</h2>
       <p class="sublead">
-        A pixel-accurate live blueprint of Film Computer’s asymmetric landscape workspace (Mac &amp; iPad <code>≥ 980 pt</code>). Click any numbered callout pin (<code>1–5</code>), switch between the <strong>5-Frame Linked Strip</strong> and <strong>Roll Filmstrip</strong> in the smoked-glass dock, or toggle <strong>⊞ SPECS</strong> in the header for architectural redlines.
+        A scaled interactive diagram of Film Computer’s asymmetric landscape workspace (Mac &amp; iPad <code>≥ 980 pt</code>). Click any numbered callout pin (<code>1–5</code>), switch between the <strong>5-Frame Linked Strip</strong> and <strong>Roll Filmstrip</strong> in the smoked-glass dock, or toggle <strong>⊞ SPECS</strong> in the header for architectural redlines.
       </p>
 
       <div class="workbench-frame">
@@ -1146,7 +1164,7 @@
           <span style="flex:1;min-width:8px"></span>
           <span class="sim-stages"><span class="st on">Develop</span><span class="st">Output</span><span class="st">Finish</span></span>
           <span style="flex:1;min-width:8px"></span>
-          <span class="sim-icons"><span>◫</span><span>◧</span><span style="opacity:0.3">|</span><span>↶</span><span>↷</span><span>⚑</span><span style="padding:3px 8px;border-radius:5px;background:var(--inv-bg);color:var(--inv-ink);font-weight:650">Export ↗</span></span>
+          <span class="sim-icons"><span>◫</span><span>◧</span><span style="opacity:0.3">|</span><span>↶</span><span>↷</span><span>⚑</span><svg id="wbExportIcon" width="15" height="15" viewBox="0 0 20 20" role="img" aria-label="Export options" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M7 7H4v11h12V7h-3M10 12V2M6.5 5.5 10 2l3.5 3.5"/></svg></span>
         </div>
 
         <div class="wb-body">
@@ -1189,7 +1207,7 @@
                 <button class="dock-btn" data-dock="split">SPLIT</button>
                 <span class="dock-sep"></span>
                 <button class="dock-btn" data-dock="crop">CROP</button>
-                <button class="dock-btn" data-dock="quad">4× <span class="dot"></span></button>
+                <button class="dock-btn" data-dock="outputs">OUTPUTS</button>
               </div>
             </div>
           </div>
@@ -1203,38 +1221,50 @@
 
             <div style="display:flex;justify-content:space-between;align-items:center">
               <div>
-                <div class="mono" style="font-size:9px;color:var(--signal);letter-spacing:0.1em">01 / FILM EXPOSURE</div>
-                <div class="mono" id="wbRailEv" style="font-size:28px;font-weight:300;letter-spacing:-0.03em;margin-top:2px">0.00 <span style="font-size:11px;color:var(--ink-2)">EV</span></div>
+                <div class="wb-label"><span>01</span> / FILM EXPOSURE</div>
+                <div id="wbRailEv" style="font-size:38px;font-weight:400;font-variant-numeric:tabular-nums;letter-spacing:-0.025em;margin-top:4px">0.00 <span style="font-size:11px;color:var(--ink-2)">EV</span></div>
               </div>
               <div style="width:62px;height:62px;border-radius:50%;background:var(--reticle-well);border:1px solid rgba(255,255,255,0.16);position:relative;display:grid;place-items:center">
                 <svg width="52" height="52" viewBox="0 0 52 52"><path d="M9 41 C18 40 22 14 43 11" stroke="#5EBDFF" stroke-width="1.6" fill="none"/><path d="M9 42 C20 40 24 16 43 12" stroke="#74E7BF" stroke-width="1.6" fill="none"/><path d="M9 43 C22 41 26 18 43 13" stroke="#FF8660" stroke-width="1.6" fill="none"/><line x1="26" y1="6" x2="26" y2="46" stroke="#E2A13B" stroke-width="1.2" opacity="0.7"/><circle cx="26" cy="26" r="2.6" fill="#E2A13B"/></svg>
               </div>
             </div>
 
-            <div style="border-top:1px solid var(--line);padding-top:10px">
-              <div class="mono" style="font-size:9px;color:var(--signal);letter-spacing:0.1em;margin-bottom:7px">02 / EMULSION &amp; OPTICS</div>
-              <div style="display:flex;gap:10px;align-items:center">
-                <div class="rebate-badge active" style="min-width:74px;padding:4px 7px">
-                  <div class="sprockets"><i></i><i></i><i></i><i></i></div>
-                  <div style="padding:4px 0"><div class="mono" style="font-size:8px;color:var(--signal)">C-41 · 5500K</div><div class="mono" style="font-size:16px;font-weight:700">400</div></div>
-                  <div class="sprockets"><i></i><i></i><i></i><i></i></div>
-                </div>
-                <div style="min-width:0">
-                  <div style="font-size:14px;font-weight:620">Portra 400 ▾</div>
-                  <div class="mono" style="font-size:8.5px;color:var(--ink-2)">NEGATIVE · ENDURA PAPER</div>
-                  <div style="display:flex;gap:3px;margin-top:5px">
-                    <span class="preset-btn" style="padding:2px 5px;font-size:8.5px">16mm</span>
-                    <span class="preset-btn active" style="padding:2px 5px;font-size:8.5px">36mm</span>
-                    <span class="preset-btn" style="padding:2px 5px;font-size:8.5px">56mm</span>
-                  </div>
-                </div>
+            <div class="wb-label" style="border-top:1px solid var(--line);padding-top:16px"><span>02</span> / EMULSION &amp; OPTICS</div>
+            <div style="display:flex;gap:12px;align-items:center">
+              <div class="rebate-badge" style="min-width:80px;border-radius:4px">
+                <div class="sprockets"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+                <div style="padding:4px 0"><div class="mono" style="font-size:8px;color:var(--ink-2)">C-41 · 5500K</div><div style="font-size:22px;font-weight:500">400</div></div>
+                <div class="sprockets"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+              </div>
+              <div>
+                <div style="font-size:18px;font-weight:500">Portra 400</div>
+                <div class="mono" style="font-size:10px;color:var(--ink-2)">Portra Endura paper</div>
               </div>
             </div>
-
-            <div class="ledger" style="margin-top:auto">
-              <div class="ledger-cell" style="padding:6px 8px"><div class="k">Manual</div><div class="v" style="font-size:11px">0.00</div></div>
-              <div class="ledger-cell" style="padding:6px 8px"><div class="k">Lab</div><div class="v" style="font-size:11px">+0.33</div></div>
-              <div class="ledger-cell" style="padding:6px 8px"><div class="k">Total</div><div class="v gold" style="font-size:11px">+0.33</div></div>
+            <div class="wb-gates" role="group" aria-label="Film gate in millimeters">
+              <button aria-label="16 mm" aria-pressed="false">16</button>
+              <button aria-label="24 mm" aria-pressed="false">24</button>
+              <button aria-label="36 mm" aria-pressed="true">36</button>
+              <button aria-label="56 mm" aria-pressed="false">56</button>
+              <button aria-label="69 mm" aria-pressed="false">69</button>
+              <button aria-label="90 mm" aria-pressed="false">90</button>
+              <button aria-label="120 mm" aria-pressed="false">120</button>
+              <button aria-label="200 mm" aria-pressed="false">200</button>
+            </div>
+            <div style="padding:10px 12px;background:var(--photo-well);border-radius:7px;color:#A0A0A6">
+              <div class="mono" style="display:flex;justify-content:space-between;font-size:9px;letter-spacing:0.09em">SPECTRAL SENSITIVITY <span>81λ</span></div>
+              <canvas id="wbSpectrum" style="display:block;width:100%;height:74px" aria-label="Portra 400 sensitivity illustration, 380 to 780 nm"></canvas>
+              <div class="spectral-axis">
+                <span style="grid-column:2">400</span><span style="grid-column:7">500</span>
+                <span style="grid-column:12">600</span><span style="grid-column:17">700</span>
+                <span style="grid-column:20">nm</span>
+              </div>
+            </div>
+            <div class="wb-label" style="margin-top:auto;border-top:1px solid var(--line);padding-top:16px"><span>03</span> / LAB TECH</div>
+            <div class="ledger">
+              <div class="ledger-cell"><div class="k">Manual</div><div class="v" id="wbManual">0.00</div></div>
+              <div class="ledger-cell"><div class="k">Lab</div><div class="v">+0.33</div></div>
+              <div class="ledger-cell"><div class="k">Total</div><div class="v gold" id="wbTotal">+0.33 EV</div></div>
             </div>
 
             <button class="opt-btn-primary" style="width:100%;height:34px;font-size:12px">Export 16-bit + Recipe ↗</button>
@@ -1245,7 +1275,7 @@
       <div class="callout-strip" id="calloutStrip">
         <button class="callout-card active" data-pin="1"><div class="c-num">01 · TOP BAR</div><div class="c-title">Inline 3-Zone Bar</div><div class="c-spec">H: 50–56pt · No .overlay</div></button>
         <button class="callout-card" data-pin="2"><div class="c-num">02 · PHOTO WELL</div><div class="c-title">Neutral Surround</div><div class="c-spec">#09090B Locked · Clipped</div></button>
-        <button class="callout-card" data-pin="3"><div class="c-num">03 · DOCK</div><div class="c-title">Smoked Glass Pill</div><div class="c-spec">Blur 16px · Inverted Active</div></button>
+        <button class="callout-card" data-pin="3"><div class="c-num">03 · DOCK</div><div class="c-title">Smoked Glass Pill</div><div class="c-spec">Blur 16px · 16% Active Tint</div></button>
         <button class="callout-card" data-pin="4"><div class="c-num">04 · RAIL</div><div class="c-title">Instrument Column</div><div class="c-spec">364–404pt Mac / 384pt iPad</div></button>
         <button class="callout-card" data-pin="5"><div class="c-num">05 · TRAY</div><div class="c-title">Strip / Roll Tray</div><div class="c-spec">Toggleable · Clickable Tiles</div></button>
       </div>
@@ -1441,8 +1471,11 @@
         </div>
         <div style="background:var(--reticle-well);border-radius:8px;padding:12px;border:1px solid rgba(255,255,255,0.1)">
           <canvas id="spectralCanvas" style="width:100%;height:136px;display:block;cursor:crosshair"></canvas>
-          <div class="spectrum-strip" style="height:4px;margin-top:6px;border:0"></div>
-          <div class="spectrum-ticks" style="color:#8C8C92"><span>400 nm</span><span>500 nm</span><span>600 nm</span><span>700 nm</span></div>
+          <div class="spectral-axis">
+            <span style="grid-column:2">400</span><span style="grid-column:7">500</span>
+            <span style="grid-column:12">600</span><span style="grid-column:17">700</span>
+            <span style="grid-column:20">nm</span>
+          </div>
         </div>
       </div>
     </section>
@@ -1952,8 +1985,16 @@ html[data-theme="lighttable"] { /* D50 Archival Baryta */
   stripTiles.forEach(t => t.addEventListener('click', () => {
     stripTiles.forEach(x => x.classList.toggle('active', x === t));
     wbHeroImg.src = t.dataset.src;
+    const manual = Number(t.dataset.ev);
+    const signedEV = value => (value > 0 ? '+' : '') + value.toFixed(2);
+    document.getElementById('wbManual').textContent = signedEV(manual);
+    document.getElementById('wbTotal').textContent = signedEV(manual + 0.33) + ' EV';
     wbTrayEv.textContent = `${t.dataset.ev} EV`;
-    wbRailEv.innerHTML = `${t.dataset.ev} <span style="font-size:11px;color:var(--ink-2)">EV</span>`;
+    wbRailEv.innerHTML = `${signedEV(manual)} <span style="font-size:11px;color:var(--ink-2)">EV</span>`;
+  }));
+  const gateButtons = Array.from(document.querySelectorAll('.wb-gates button'));
+  gateButtons.forEach(button => button.addEventListener('click', () => {
+    gateButtons.forEach(item => item.setAttribute('aria-pressed', String(item === button)));
   }));
   const wbDockBtns = Array.from(document.querySelectorAll('#wbDock .dock-btn'));
   wbDockBtns.forEach(b => b.addEventListener('click', () => {
@@ -1990,7 +2031,7 @@ html[data-theme="lighttable"] { /* D50 Archival Baryta */
     const backHtml = `<span style="display:inline-flex;align-items:center;gap:5px;font-weight:500;white-space:nowrap">‹ ${showRollName ? 'Kyoto Roll 04' : ''}</span>`;
     const counterHtml = `<span class="sim-counter"><span>‹</span><span class="pill">04 <span style="opacity:0.55">/ 36</span> ▾</span><span>›</span></span>`;
     const stagesHtml = `<span class="sim-stages"><span class="st on">Develop</span><span class="st">Output</span><span class="st">Finish</span></span>`;
-    const actionsHtml = `<span class="sim-icons">${w >= 680 ? '<span>◫</span><span>◧</span><span style="opacity:0.3">|</span><span>↶</span><span>↷</span><span>⚑</span><span style="opacity:0.3">|</span><span style="padding:2px 6px;border-radius:99px;border:1px solid var(--line-strong);font-size:9px">' + (isLight() ? 'D50' : 'DARK') + '</span>' : '<span>↶</span><span>↷</span><span>⚑</span>'}<span style="padding:3px 7px;border-radius:5px;background:var(--inv-bg);color:var(--inv-ink);font-weight:650">↗</span></span>`;
+    const actionsHtml = `<span class="sim-icons">${w >= 680 ? '<span>◫</span><span>◧</span><span style="opacity:0.3">|</span><span>↶</span><span>↷</span><span>⚑</span><span style="opacity:0.3">|</span><span style="padding:2px 6px;border-radius:99px;border:1px solid var(--line-strong);font-size:9px">' + (isLight() ? 'D50' : 'DARK') + '</span>' : '<span>↶</span><span>↷</span><span>⚑</span>'}<svg width="15" height="15" role="img" aria-label="Export options"><use href="#wbExportIcon"/></svg></span>`;
     if (!separate) {
       simRow1.innerHTML = `${backHtml}<span class="v-rule" style="height:16px"></span>${counterHtml}<span style="flex:1;min-width:8px"></span>${stagesHtml}<span style="flex:1;min-width:8px"></span>${actionsHtml}`;
       simRow2.style.display = 'none';
@@ -2266,21 +2307,23 @@ html[data-theme="lighttable"] { /* D50 Archival Baryta */
   let activeSpec = 'portra', probeNm = 545;
   const specCanvas = document.getElementById('spectralCanvas'), specProbeReadout = document.getElementById('specProbeReadout');
   function specVal(ch, nm) { return ch[2] * Math.exp(-0.5 * Math.pow((nm - ch[0]) / ch[1], 2)); }
-  function drawSpectral() {
-    const dpr = window.devicePixelRatio || 1, w = Math.max(240, specCanvas.getBoundingClientRect().width), h = 136;
-    specCanvas.width = Math.round(w * dpr); specCanvas.height = Math.round(h * dpr);
-    const ctx = specCanvas.getContext('2d'); ctx.scale(dpr, dpr); ctx.clearRect(0, 0, w, h);
+  function drawSpectral(canvas = specCanvas, profile = activeSpec) {
+    const dpr = window.devicePixelRatio || 1;
+    const { width: w, height: h } = canvas.getBoundingClientRect();
+    canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+    const ctx = canvas.getContext('2d'); ctx.scale(dpr, dpr); ctx.clearRect(0, 0, w, h);
     ctx.strokeStyle = 'rgba(255,255,255,0.08)'; ctx.lineWidth = 1;
     [400, 500, 600, 700].forEach(nm => { const x = ((nm - 380) / 400) * w; ctx.beginPath(); ctx.moveTo(x, 6); ctx.lineTo(x, h - 6); ctx.stroke(); });
-    const prof = specProfiles[activeSpec];
+    const prof = specProfiles[profile];
     [{ p: prof.b, c: '#5EBDFF', f: 'rgba(94,189,255,0.16)' }, { p: prof.g, c: '#74E7BF', f: 'rgba(116,231,191,0.16)' }, { p: prof.r, c: '#FF8660', f: 'rgba(255,134,96,0.16)' }].forEach(ch => {
       ctx.beginPath(); ctx.moveTo(0, h - 6);
       for (let i = 0; i <= 80; i++) { const nm = 380 + i * 5; ctx.lineTo((i / 80) * w, (h - 6) - specVal(ch.p, nm) * (h - 20)); }
       ctx.lineTo(w, h - 6); ctx.closePath(); ctx.fillStyle = ch.f; ctx.fill();
       ctx.beginPath();
       for (let i = 0; i <= 80; i++) { const nm = 380 + i * 5, x = (i / 80) * w, y = (h - 6) - specVal(ch.p, nm) * (h - 20); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); }
-      ctx.strokeStyle = ch.c; ctx.lineWidth = 2; ctx.stroke();
+      ctx.strokeStyle = ch.c; ctx.lineWidth = canvas === specCanvas ? 2 : 1.25; ctx.stroke();
     });
+    if (canvas !== specCanvas) return;
     // Live Rebate Gold wavelength probe line
     const px = ((probeNm - 380) / 400) * w;
     ctx.strokeStyle = 'rgba(226,161,59,0.72)'; ctx.lineWidth = 1.2; ctx.setLineDash([3, 3]);
@@ -2595,6 +2638,7 @@ html[data-theme="lighttable"] { /* D50 Archival Baryta */
     drawLoupe();
     drawHorizon();
     drawSpectral();
+    drawSpectral(document.getElementById('wbSpectrum'), 'portra');
     drawHeroRing(0);
     drawReveal();
     drawTransmittance();

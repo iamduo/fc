@@ -84,7 +84,7 @@ import SwiftUI
         s.showAdvancedTone = true
         try capture("compact-tone", size: minimum)
         s.showGrid()
-        try wait("all four papers", s) { s.outputImages.count == 4 && !s.busy }
+        try wait("all negative outputs", s) { s.outputImages.count == NegativeOutputCode.allCases.count && !s.busy }
         try capture("compact-grid", size: minimum)
         try capture("outputs", size: standard)
         s.selectNegativeOutput("crystal_archive", studio: studio)
@@ -171,7 +171,7 @@ import SwiftUI
         precondition(grid.showOutputsGrid && grid.outputCompareMode == .saved)
         precondition(grid.draft.isIdentity && !grid.isDirty && grid.activePreset == nil)
         window.contentView = NSHostingView(rootView: ScanStudio(m: studio, titleInset: 87, session: grid))
-        try wait("compare outputs on entry", grid) { grid.outputImages.count == 4 && !grid.busy }
+        try wait("compare outputs on entry", grid) { grid.outputImages.count == NegativeOutputCode.allCases.count && !grid.busy }
         try capture("compare-outputs", size: standard)
         grid.selectNegativeOutput("lab_scan_m", studio: studio)
         precondition(grid.isDirty && studio.edit == original)

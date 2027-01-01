@@ -58,7 +58,7 @@ private struct CommandBar: View {
             }
         } label: {
             Image(systemName: "folder").font(.system(size: font - 1))
-        }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().tint(silver)
+        }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().tint(p.inkSecondary)
             .accessibilityLabel("Open, recipes and proof modes")
             .help("Open (⌘O), sample, recipe and proof modes\n\(m.name)  \(m.meta)")
     }
@@ -75,7 +75,7 @@ private struct CommandBar: View {
             Text(stage.rawValue)
                 .font(.system(size: 13, weight: active ? .semibold : .medium))
                 .foregroundStyle(active ? p.ink : p.inkSecondary)
-                .frame(height: 52)
+                .frame(height: 54)
                 .overlay(alignment: .trailing) {
                     if stage == .finish, m.edit.activeScan != nil {
                         Circle().fill(p.coral).frame(width: 5, height: 5).offset(x: 10)
@@ -96,7 +96,7 @@ private struct CommandBar: View {
             Image(systemName: icon)
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(active ? p.ink : p.inkSecondary)
-                .frame(width: 24, height: 28).contentShape(Rectangle())
+                .frame(width: 28, height: 28).contentShape(Rectangle())
                 .overlay(alignment: .bottom) { if active { NavigationRule() } }
         }.accessibilityLabel(title).help(title)
             .accessibilityAddTraits(active ? .isSelected : []).disabled(!m.hasImage)
@@ -138,10 +138,10 @@ private struct CommandBar: View {
                 .frame(height: 28).contentShape(Rectangle())
             }.accessibilityLabel("Proofs").disabled(!m.hasImage).help("Named proofs, persistent edit history, and Pin & Compare")
             Button { m.undo() } label: {
-                Image(systemName: "arrow.uturn.backward").frame(width: 22, height: 28).contentShape(Rectangle())
+                Image(systemName: "arrow.uturn.backward").frame(width: 28, height: 28).contentShape(Rectangle())
             }.disabled(!m.canUndo).opacity(m.canUndo ? 1 : 0.35).accessibilityLabel("Undo").help("Undo (⌘Z)")
             Button { m.undo(true) } label: {
-                Image(systemName: "arrow.uturn.forward").frame(width: 22, height: 28).contentShape(Rectangle())
+                Image(systemName: "arrow.uturn.forward").frame(width: 28, height: 28).contentShape(Rectangle())
             }.disabled(!m.canRedo).opacity(m.canRedo ? 1 : 0.35).accessibilityLabel("Redo").help("Redo (⇧⌘Z)")
             OpticalHairline(vertical: true).frame(height: 16)
             OpticalModeToggle(lightTable: $lightTable)
@@ -150,7 +150,7 @@ private struct CommandBar: View {
                     Image(systemName: "arrow.up.left.and.arrow.down.right")
                         .font(.system(size: 12))
                         .foregroundStyle(p.inkSecondary)
-                        .frame(width: 22, height: 28).contentShape(Rectangle())
+                        .frame(width: 28, height: 28).contentShape(Rectangle())
                 }.keyboardShortcut("f", modifiers: [.command, .shift])
                     .accessibilityLabel("Hide tools").help("Hide tools (⇧⌘F)")
             }
@@ -162,13 +162,12 @@ private struct CommandBar: View {
                 Button("Batch Export…") { m.showBatchExportSheet = true; m.batchExportRepeatLast = false }
                 Button("Repeat last export setup…") { m.showBatchExportSheet = true; m.batchExportRepeatLast = true }
             } label: {
-                Text("Export ↗")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(p.invInk)
+                Image(systemName: "square.and.arrow.up")
+                    .font(.system(size: 13, weight: .medium))
+                    .frame(width: 28, height: 28)
             }
-            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().tint(p.invInk)
-            .padding(.horizontal, 11).padding(.vertical, 5)
-            .background(p.invBg, in: RoundedRectangle(cornerRadius: 6))
+            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().tint(p.ink)
+            .accessibilityLabel("Export options")
             .disabled(!m.hasImage || m.waiting || !m.error.isEmpty)
             .opacity(!m.hasImage || m.waiting || !m.error.isEmpty ? 0.45 : 1)
             .help("Export the active edit with its recipe")
@@ -227,6 +226,7 @@ private struct MagnificationBar: View {
 /// Both views use the same transparency and metering decision. A stored
 /// digital finish is visible only on the Lab Scan tile.
 private struct SlideOutputs: View {
+    @Environment(\.opticalLightTable) private var lightTable
     @ObservedObject var m: Studio
     let layout: DeckLayout
     @ViewState private var previews: [String: NSImage] = [:]
@@ -268,11 +268,12 @@ private struct SlideOutputs: View {
     }
 
     private func tile(_ id: String, _ name: String, _ detail: String) -> some View {
+        let p = OpticalPalette(lightTable: lightTable)
         let selected = m.edit.effectiveSlideView == id
         return Button { m.applySlideView(id) } label: {
             VStack(spacing: 4) {
                 Text(name).font(.system(size: layout.font, weight: selected ? .semibold : .regular))
-                    .foregroundStyle(selected ? .white : silver).frame(height: 30)
+                    .foregroundStyle(selected ? p.ink : p.inkSecondary).frame(height: 30)
                 Rectangle().fill(FilmIdentity.panel)
                     .frame(height: layout.strip + 55)
                     .overlay {
@@ -313,7 +314,7 @@ private struct OutputControl: View {
                 }
             }.pickerStyle(.inline).labelsHidden()
             Divider()
-            Button("Compare 5 Outputs…") { m.openScan(compareOutputs: true) }
+            Button("Compare \(NegativeOutputCode.allCases.count) Outputs…") { m.openScan(compareOutputs: true) }
         } label: {
             DeckLabel(layout: layout, name: active.title, subtitle: m.edit.versionedName)
         }
@@ -323,7 +324,7 @@ private struct OutputControl: View {
         .accessibilityValue(active.title)
         .help("Choose paper, cinema print film or a direct negative scan")
         Button { m.openScan(compareOutputs: true) } label: {
-            Label("Compare 5", systemImage: "square.grid.2x2")
+            Label("Compare \(NegativeOutputCode.allCases.count)", systemImage: "square.grid.2x2")
                 .font(.system(size: max(12, layout.font * 0.88)))
                 .foregroundStyle(silver).frame(height: 26).contentShape(Rectangle())
         }.buttonStyle(.plain).padding(.leading, 15)
@@ -437,7 +438,11 @@ private struct OpticalInstrumentRail: View {
     @ObservedObject var scale: VisualScale
     let layout: DeckLayout
     var railWidth: CGFloat = 404
-    var compactHeight: Bool = false
+    let height: CGFloat
+    private var spacing: CGFloat {
+        if height < 780 { return 4 }
+        return height < (m.editingStage == .output ? 900 : 860) ? 8 : 12
+    }
     @Environment(\.opticalLightTable) private var lightTable
     @ViewState private var showStockPopover = false
     @ViewState private var showLabPopover = false
@@ -452,291 +457,19 @@ private struct OpticalInstrumentRail: View {
     }
 
     var body: some View {
-        let manual = axis.read(m.edit)
-        let total = m.values[axis.rawValue] ?? manual
-        let pending = (m.waiting && !m.refining) || !m.hasImage || !m.error.isEmpty
-        let rebate = ArchivalRebateBadge.parseMetadata(stockID: m.edit.stockID, stockName: m.edit.versionedName, family: m.edit.material)
-        let domain = axis.domain(at: axisValue)
-        let axes = m.stageControls
-
         VStack(spacing: 0) {
-            // CELL 01: LENS-BARREL HERO READOUT + CIRCULAR PHOTOCHEMICAL RETICLE
-            VStack(alignment: .leading, spacing: compactHeight ? 6 : 11) {
-                OpticalSectionHeader(
-                    title: "01 / \(axis.title(for: m.edit))",
-                    detail: "\(axis.shortNumber(domain.lowerBound)) … \(axis.shortNumber(domain.upperBound, units: true))"
-                )
-                HStack(alignment: .center, spacing: 12) {
-                    VStack(alignment: .leading, spacing: compactHeight ? 7 : 12) {
-                        Button {
-                            showPrecise = true
-                        } label: {
-                            HStack(alignment: .firstTextBaseline, spacing: 5) {
-                                Text(axis.number(axisValue))
-                                    .font(.system(size: compactHeight ? 36 : 46, weight: .light).monospacedDigit())
-                                    .tracking(-2.0)
-                                    .foregroundStyle(p.ink)
-                                    .lineLimit(1)
-                                    .minimumScaleFactor(0.72)
-                                if !axis.unit.isEmpty {
-                                    Text(axis.unit.trimmingCharacters(in: .whitespaces))
-                                        .font(.system(size: 10.5, weight: .medium, design: .monospaced))
-                                        .tracking(1.1)
-                                        .foregroundStyle(p.inkSecondary)
-                                }
-                            }
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .popover(isPresented: $showPrecise, arrowEdge: .leading) {
-                            ParameterEditorPopover(axis: axis, m: m, scale: scale) { showPrecise = false }
-                                .environment(\.opticalLightTable, lightTable)
-                        }
-                        .help("Click for precise numeric entry, Auto RAW exposure, or lock")
-
-                        // Stage axis chips
-                        HStack(spacing: 5) {
-                            if m.filmCalibrationOpen {
-                                railPill("‹ Film EV", active: false) { m.selectStage(.develop) }
-                            }
-                            ForEach(axes, id: \.self) { ctrl in
-                                let sel = ctrl == axis
-                                let short = ctrl == .film ? "Film EV" : (ctrl == .paper ? "Print EV" : ctrl.title)
-                                railPill(short, active: sel) {
-                                    scale.select(ctrl, on: m)
-                                }
-                            }
-                            if axes == [.film] && m.edit.material == "reversal" {
-                                railPill("Calib ▸", active: false) {
-                                    m.selectStage(.develop, filmCalibration: true)
-                                    scale.select(.warmth, on: m)
-                                }
-                                .accessibilityIdentifier("film-calibration")
-                            }
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-
-                    reticleView(domain: domain, size: compactHeight ? 94 : 124)
-                }
-            }
-            .padding(.horizontal, 20)
-            .padding(.vertical, compactHeight ? 8 : 13)
-
+            exposureControls
             OpticalHairline()
-
-            // CELL 02: OUTPUT BAR + ETCHED OPTICAL CALIPER VERNIER
-            VStack(spacing: compactHeight ? 5 : 8) {
-                if m.editingStage == .output && m.edit.material == "negative" {
-                    negativeOutputBar
-                } else if m.editingStage == .output && m.edit.material == "bw" {
-                    bwOutputBar
+            GeometryReader { area in
+                ScrollView(.vertical, showsIndicators: false) {
+                    stockControls(availableHeight: area.size.height)
                 }
-                if m.stageControls.isEmpty {
-                    SlideOutputs(m: m, layout: layout)
-                        .frame(maxWidth: .infinity)
-                } else {
-                    VisualVernierControl(m: m, scale: scale)
-                }
+                .scrollBounceBehavior(.basedOnSize)
             }
-            .padding(.horizontal, 20)
-            .padding(.vertical, compactHeight ? 7 : 10)
-
             OpticalHairline()
-
-            // CELL 03: ARCHIVAL 35MM REBATE + 81λ SPECTRAL SENSITIVITY + PHYSICAL OPTICAL GLASS FILTERS
-            ScrollView(.vertical, showsIndicators: false) {
-                VStack(alignment: .leading, spacing: compactHeight ? 8 : 11) {
-                    OpticalSectionHeader(
-                        title: "02 / EMULSION & OPTICS",
-                        detail: !m.edit.isDigital && m.edit.stock_variant == nil ? "STOCK LAB ↗" : ""
-                    ) {
-                        if !(m.waiting && !m.refining) && m.error.isEmpty {
-                            m.inStockLab = true
-                        }
-                    }
-
-                    // Archival 35mm Rebate Specimen + Stock Title (opens full FilmControl catalog popover)
-                    HStack(alignment: .center, spacing: 13) {
-                        Button { showStockPopover.toggle() } label: {
-                            HStack(spacing: 13) {
-                                ArchivalRebateBadge(
-                                    chemistry: rebate.chem,
-                                    balance: rebate.bal,
-                                    speed: rebate.speed,
-                                    diverged: diverged
-                                )
-                                VStack(alignment: .leading, spacing: 3) {
-                                    HStack(spacing: 6) {
-                                        Text(m.edit.versionedName)
-                                            .font(.system(size: 17.5, weight: .medium))
-                                            .tracking(-0.4)
-                                            .foregroundStyle(p.ink)
-                                            .lineLimit(1)
-                                            .minimumScaleFactor(0.75)
-                                        Image(systemName: "chevron.down")
-                                            .font(.system(size: 10, weight: .medium))
-                                            .foregroundStyle(p.inkSecondary)
-                                    }
-                                    Text("\(m.edit.material.uppercased()) · \(m.edit.outputCaption.uppercased())")
-                                        .font(.system(size: 9, design: .monospaced))
-                                        .tracking(0.8)
-                                        .foregroundStyle(diverged ? p.coral : p.inkSecondary)
-                                        .lineLimit(1)
-
-                                    // Format gate strip
-                                    HStack(spacing: 4) {
-                                        ForEach([16, 36, 56, 90], id: \.self) { mm in
-                                            let on = Int(m.edit.finish.gate_mm) == mm
-                                            Button {
-                                                m.edit.finish.gate_mm = Double(mm)
-                                                m.changed(slow: true)
-                                            } label: {
-                                                Text("\(mm)mm")
-                                                    .font(.system(size: 8.5, weight: on ? .semibold : .medium, design: .monospaced))
-                                                    .foregroundStyle(on ? p.invInk : p.inkSecondary)
-                                                    .frame(maxWidth: .infinity)
-                                                    .padding(.vertical, 4)
-                                                    .background(on ? p.invBg : p.elevated, in: RoundedRectangle(cornerRadius: 4.5))
-                                                    .overlay(RoundedRectangle(cornerRadius: 4.5).strokeBorder(on ? p.invBg : p.line, lineWidth: 0.6))
-                                            }
-                                            .buttonStyle(.plain)
-                                        }
-                                    }
-                                    .padding(.top, 4)
-                                }
-                            }
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .popover(isPresented: $showStockPopover, arrowEdge: .leading) {
-                            FilmControlPopover(m: m, layout: layout) { showStockPopover = false }
-                                .environment(\.opticalLightTable, lightTable)
-                        }
-                    }
-
-                    // Live 81λ Spectral Sensitivity Datasheet + Wratten Transmittance Overlay
-                    SpectralSensitivityCard(
-                        stockID: m.edit.stockID,
-                        mountedFilter: m.edit.lens,
-                        mountedBWFilter: m.edit.material == "bw" ? m.edit.bw_filter : nil,
-                        chartHeight: compactHeight ? 30 : (m.editingStage == .output ? 38 : 48)
-                    )
-
-                    // High-Fidelity Inline Physical Multi-Coated Optical Glass Filter Bay
-                    if m.edit.material == "bw" {
-                        BWWrattenBayInline(
-                            mounted: Binding(
-                                get: { m.edit.bw_filter },
-                                set: { m.edit.bw_filter = $0; m.changed() }
-                            ),
-                            stockID: m.edit.stockID
-                        )
-                    } else if !m.edit.isDigital {
-                        OpticalFilterBayInline(
-                            mounted: Binding(
-                                get: { m.edit.lens },
-                                set: { m.edit.lens = $0; m.changed() }
-                            ),
-                            stockID: m.edit.stockID
-                        ) {
-                            if let photo = m.filterProof {
-                                LinkedCrop(image: photo, point: m.scalePoint ?? CGPoint(x: 0.5, y: 0.5))
-                            }
-                        }
-                    }
-                }
-                .padding(.horizontal, 20)
-                .padding(.top, compactHeight ? 10 : 14)
-                .padding(.bottom, 8)
-            }
-            .frame(maxHeight: .infinity)
-
-            // Calibrated Emulsion Physics Micro-Gauges
-            HStack(spacing: 12) {
-                physicsGauge("GRAIN", value: m.edit.finish.grain) {
-                    m.edit.finish.grain = stepPhysics(m.edit.finish.grain); m.changed(slow: true)
-                }
-                physicsGauge("HALATION", value: m.edit.finish.halation) {
-                    m.edit.finish.halation = stepPhysics(m.edit.finish.halation); m.changed(slow: true)
-                }
-                physicsGauge("DIFFUSION", value: m.edit.finish.diffusion) {
-                    m.edit.finish.diffusion = stepPhysics(m.edit.finish.diffusion); m.changed(slow: true)
-                }
-            }
-            .padding(.horizontal, 20)
-            .padding(.vertical, compactHeight ? 7 : 10)
-            .overlay(alignment: .top) { OpticalHairline() }
-
+            finishGauges
             OpticalHairline()
-
-            // CELL 04: DARKROOM PHOTOMETER (LAB TECH) + LEDGER + EXPORT CTA
-            VStack(spacing: compactHeight ? 7 : 11) {
-                HStack(spacing: 10) {
-                    OpticalMeterSwitch(isOn: m.edit.assist) {
-                        m.edit.assist.toggle()
-                        m.picking = false
-                        m.changed()
-                    }
-                    .accessibilityLabel("Toggle Lab Tech")
-
-                    Button { showLabPopover.toggle() } label: {
-                        Text("Lab Tech")
-                            .font(.system(size: 13.5, weight: .medium))
-                            .foregroundStyle(p.ink)
-                    }
-                    .buttonStyle(.plain)
-                    .popover(isPresented: $showLabPopover, arrowEdge: .leading) {
-                        LabReadoutPopover(m: m, scale: scale, axis: axis) { showLabPopover = false }
-                            .environment(\.opticalLightTable, lightTable)
-                    }
-
-                    Spacer()
-
-                    Button { showLabPopover.toggle() } label: {
-                        Text(m.edit.intent.uppercased())
-                            .font(.system(size: 8.5, weight: .medium, design: .monospaced))
-                            .tracking(0.8)
-                            .foregroundStyle(p.inkSecondary)
-                            .padding(.horizontal, 7).padding(.vertical, 3)
-                            .background(p.elevated, in: RoundedRectangle(cornerRadius: 4.5))
-                            .overlay(RoundedRectangle(cornerRadius: 4.5).strokeBorder(p.line, lineWidth: 0.6))
-                    }
-                    .buttonStyle(.plain)
-
-                    Text(!m.edit.assist ? "OFF" : (m.status == "apply" ? "ACTIVE" : "STANDBY"))
-                        .font(.system(size: 9, weight: .medium, design: .monospaced))
-                        .tracking(0.9)
-                        .foregroundStyle(p.inkSecondary)
-                }
-
-                OpticalLedger(items: [
-                    .init(label: "MANUAL", value: axis.number(manual)),
-                    .init(label: "LAB", value: pending ? "—" : axis.number(total - manual)),
-                    .init(label: "TOTAL", value: pending ? "—" : axis.number(total, units: true)),
-                ])
-                .onTapGesture { showLabPopover.toggle() }
-
-                Button {
-                    m.save(accelerated: true)
-                } label: {
-                    HStack(spacing: 7) {
-                        Text("Export 16-bit + Recipe")
-                            .font(.system(size: 12.5, weight: .semibold))
-                        Image(systemName: "arrow.up.right")
-                            .font(.system(size: 10.5, weight: .semibold))
-                    }
-                    .foregroundStyle(p.invInk)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 38)
-                    .background(p.invBg, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-                }
-                .buttonStyle(.plain)
-                .disabled(!m.hasImage || m.waiting || !m.error.isEmpty)
-                .opacity(!m.hasImage || m.waiting || !m.error.isEmpty ? 0.45 : 1)
-            }
-            .padding(.horizontal, 20)
-            .padding(.vertical, compactHeight ? 10 : 14)
+            meterAndExport
         }
         .frame(width: railWidth)
         .background(p.rail)
@@ -758,6 +491,237 @@ private struct OpticalInstrumentRail: View {
                     .keyboardShortcut(.rightArrow, modifiers: fine ? [.shift] : [])
             }.opacity(0).disabled(!m.hasImage || m.stageControls.isEmpty).allowsHitTesting(false).accessibilityHidden(true)
         }
+    }
+
+    private var exposureControls: some View {
+        let domain = axis.domain(at: axisValue)
+        let axes = m.stageControls
+        return VStack(spacing: spacing) {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 8) {
+                    OpticalSectionHeader(title: "01 / \(axis.title(for: m.edit))")
+                    Button { showPrecise = true } label: {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Text(axis.number(axisValue))
+                                .font(.system(size: 36 + spacing, weight: .regular).monospacedDigit())
+                                .tracking(-1)
+                                .foregroundStyle(p.ink)
+                            if !axis.unit.isEmpty {
+                                Text(axis.unit.trimmingCharacters(in: .whitespaces))
+                                    .font(.system(size: 12, weight: .medium, design: .monospaced))
+                                    .foregroundStyle(p.inkSecondary)
+                            }
+                        }
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .popover(isPresented: $showPrecise, arrowEdge: .leading) {
+                        ParameterEditorPopover(axis: axis, m: m, scale: scale) { showPrecise = false }
+                            .environment(\.opticalLightTable, lightTable)
+                            .preferredColorScheme(lightTable ? .light : .dark)
+                    }
+                    .help("Click for precise numeric entry, Auto RAW exposure, or lock")
+
+                    if axes.count > 1 {
+                        HStack(spacing: 4) {
+                            if m.filmCalibrationOpen {
+                                railPill("‹ Film EV", active: false) { m.selectStage(.develop) }
+                            }
+                            ForEach(axes, id: \.self) { ctrl in
+                                let short = ctrl == .film ? "Film EV" : (ctrl == .paper ? "Print EV" : ctrl.title)
+                                railPill(short, active: ctrl == axis) { scale.select(ctrl, on: m) }
+                            }
+                        }
+                    } else if axes == [.film] && m.edit.material == "reversal" {
+                        railPill("Calibration ›", active: false) {
+                            m.selectStage(.develop, filmCalibration: true)
+                            scale.select(.warmth, on: m)
+                        }
+                        .accessibilityIdentifier("film-calibration")
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                reticleView(domain: domain, size: 80 + 3 * spacing)
+            }
+
+            if m.editingStage == .output && m.edit.material == "negative" {
+                negativeOutputBar
+            } else if m.editingStage == .output && m.edit.material == "bw" {
+                bwOutputBar
+            }
+            if axes.isEmpty {
+                SlideOutputs(m: m, layout: layout)
+                    .frame(maxWidth: .infinity)
+            } else {
+                VisualVernierControl(m: m, scale: scale)
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, spacing + 4)
+    }
+
+    private func spectrum(height: CGFloat, compact: Bool = false) -> some View {
+        SpectralSensitivityCard(
+            stockID: m.edit.stockID,
+            mountedFilter: m.edit.lens,
+            mountedBWFilter: m.edit.material == "bw" ? m.edit.bw_filter : nil,
+            chartHeight: height,
+            compact: compact
+        )
+    }
+
+    private func stockControls(availableHeight: CGFloat) -> some View {
+        let rebate = ArchivalRebateBadge.parseMetadata(stockID: m.edit.stockID, stockName: m.edit.versionedName, family: m.edit.material)
+        // Reserve the heading, stock, gate, filter bay and plot labels before sizing the graph.
+        let plotHeight = min(76, availableHeight - (28 + 68 + 28 + 88 + 48) - spacing * 6)
+        let compactPlot = !m.edit.isDigital && plotHeight < 28
+        return VStack(alignment: .leading, spacing: spacing) {
+            OpticalSectionHeader(
+                title: "02 / EMULSION & OPTICS",
+                detail: !m.edit.isDigital && m.edit.stock_variant == nil ? "STOCK LAB ↗" : ""
+            ) {
+                if !(m.waiting && !m.refining) && m.error.isEmpty {
+                    m.inStockLab = true
+                }
+            }
+
+            HStack(spacing: 12) {
+                Button { showStockPopover.toggle() } label: {
+                    HStack(spacing: 12) {
+                        ArchivalRebateBadge(chemistry: rebate.chem, balance: rebate.bal,
+                                            speed: rebate.speed, diverged: diverged)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(m.edit.versionedName)
+                                .font(.system(size: 18, weight: .medium))
+                                .tracking(-0.35)
+                                .foregroundStyle(p.ink)
+                                .lineLimit(1).minimumScaleFactor(0.8)
+                                .layoutPriority(1)
+                            Text(m.edit.outputCaption)
+                                .font(.system(size: 11, design: .monospaced))
+                                .foregroundStyle(diverged ? p.signal : p.inkSecondary)
+                                .lineLimit(2).minimumScaleFactor(0.85)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(p.inkSecondary)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .popover(isPresented: $showStockPopover, arrowEdge: .leading) {
+                    FilmControlPopover(m: m, layout: layout) { showStockPopover = false }
+                        .environment(\.opticalLightTable, lightTable)
+                        .preferredColorScheme(lightTable ? .light : .dark)
+                }
+                if compactPlot { spectrum(height: 32, compact: true) }
+            }
+
+            if !m.edit.isDigital {
+                OpticalFormatSelector(gates: FilmOptions.gates, selected: m.edit.finish.gate_mm) { mm in
+                    m.edit.finish.gate_mm = Double(mm)
+                    m.changed(slow: true)
+                }
+                if !compactPlot { spectrum(height: plotHeight) }
+
+                if m.edit.material == "bw" {
+                    BWWrattenBayInline(
+                        mounted: Binding(
+                            get: { m.edit.bw_filter },
+                            set: { m.edit.bw_filter = $0; m.changed() }
+                        ),
+                        stockID: m.edit.stockID
+                    )
+                } else {
+                    OpticalFilterBayInline(
+                        mounted: Binding(
+                            get: { m.edit.lens },
+                            set: { m.edit.lens = $0; m.changed() }
+                        ),
+                        stockID: m.edit.stockID
+                    ) {
+                        if let photo = m.filterProof {
+                            LinkedCrop(image: photo, point: m.scalePoint ?? CGPoint(x: 0.5, y: 0.5))
+                        }
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, spacing)
+    }
+
+    private var finishGauges: some View {
+        HStack(spacing: 16) {
+            physicsGauge("GRAIN", value: m.edit.finish.grain) {
+                m.edit.finish.grain = stepPhysics(m.edit.finish.grain); m.changed(slow: true)
+            }
+            physicsGauge("HALATION", value: m.edit.finish.halation) {
+                m.edit.finish.halation = stepPhysics(m.edit.finish.halation); m.changed(slow: true)
+            }
+            physicsGauge("DIFFUSION", value: m.edit.finish.diffusion) {
+                m.edit.finish.diffusion = stepPhysics(m.edit.finish.diffusion); m.changed(slow: true)
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, spacing)
+    }
+
+    private var meterAndExport: some View {
+        let manual = axis.read(m.edit)
+        let total = m.values[axis.rawValue] ?? manual
+        let pending = (m.waiting && !m.refining) || !m.hasImage || !m.error.isEmpty
+        let status = m.edit.assist ? (m.status == "apply" ? "Active" : "Standby") : "Off"
+
+        return VStack(spacing: spacing) {
+            HStack(spacing: 12) {
+                Button { showLabPopover.toggle() } label: {
+                    HStack(spacing: 8) {
+                        OpticalSectionHeader(title: "03 / LAB TECH").fixedSize()
+                        Spacer(minLength: 0)
+                        Text("\(m.edit.intent.capitalized) · \(status)")
+                            .font(.system(size: 12, weight: .medium))
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 10, weight: .medium))
+                    }
+                    .foregroundStyle(p.inkSecondary)
+                    .frame(minHeight: 28)
+                    .contentShape(Rectangle())
+                }
+                OpticalMeterSwitch(isOn: m.edit.assist) {
+                    m.edit.assist.toggle()
+                    m.picking = false
+                    m.changed()
+                }
+                .accessibilityLabel("Toggle Lab Tech")
+            }
+            .popover(isPresented: $showLabPopover, arrowEdge: .leading) {
+                LabReadoutPopover(m: m, scale: scale, axis: axis) { showLabPopover = false }
+                    .environment(\.opticalLightTable, lightTable)
+                    .preferredColorScheme(lightTable ? .light : .dark)
+            }
+
+            Button { showLabPopover.toggle() } label: {
+                OpticalLedger(items: [
+                    .init(label: "MANUAL", value: axis.number(manual)),
+                    .init(label: "LAB", value: pending ? "—" : axis.number(total - manual)),
+                    .init(label: "TOTAL", value: pending ? "—" : axis.number(total, units: true), tint: pending ? nil : p.signal),
+                ])
+            }
+
+            OpticalPrimaryButton(title: "Export 16-bit + Recipe",
+                                 disabled: !m.hasImage || m.waiting || !m.error.isEmpty,
+                                 height: 28 + spacing, fullWidth: true) {
+                m.save(accelerated: true)
+            }
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 20)
+        .padding(.vertical, spacing + 4)
     }
 
     @ViewBuilder
@@ -801,7 +765,7 @@ private struct OpticalInstrumentRail: View {
             HStack(spacing: 6) {
                 HStack(spacing: 0) {
                     ForEach(Array(BWPaperTone.allCases.enumerated()), id: \.element) { idx, tone in
-                        if idx > 0 { OpticalHairline(vertical: true).frame(height: 24) }
+                        if idx > 0 { OpticalHairline(vertical: true).frame(height: 28) }
                         let active = (m.edit.bw_tone ?? .neutralFB) == tone
                         Button {
                             m.edit.bw_tone = tone == .neutralFB ? nil : tone
@@ -810,9 +774,9 @@ private struct OpticalInstrumentRail: View {
                             Text(tone.shortTitle.uppercased())
                                 .font(.system(size: 8.5, weight: active ? .semibold : .medium, design: .monospaced))
                                 .tracking(0.5)
-                                .foregroundStyle(active ? p.invInk : p.inkSecondary)
-                                .frame(maxWidth: .infinity).frame(height: 24)
-                                .background(active ? p.invBg : Color.clear)
+                                .foregroundStyle(active ? p.ink : p.inkSecondary)
+                                .frame(maxWidth: .infinity).frame(height: 28)
+                                .background(active ? p.elevated : Color.clear)
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -836,7 +800,7 @@ private struct OpticalInstrumentRail: View {
                         .font(.system(size: 8.5, weight: .semibold, design: .monospaced))
                         .tracking(0.5)
                         .foregroundStyle(m.edit.isBWSplitGrade ? p.signal : p.inkSecondary)
-                        .padding(.horizontal, 8).frame(height: 24)
+                        .padding(.horizontal, 8).frame(height: 28)
                         .background(p.surface, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                         .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous)
                             .strokeBorder(m.edit.isBWSplitGrade ? p.signal : p.line, lineWidth: 0.8))
@@ -906,17 +870,17 @@ private struct OpticalInstrumentRail: View {
                     }()
                     Button { m.selectPrintOutput(code.rawValue) } label: {
                         Text(short.uppercased())
-                            .font(.system(size: 9, weight: active ? .semibold : .medium, design: .monospaced))
+                            .font(.system(size: 10, weight: active ? .semibold : .medium, design: .monospaced))
                             .tracking(0.6)
-                            .foregroundStyle(active ? p.invInk : p.inkSecondary)
+                            .foregroundStyle(active ? p.ink : p.inkSecondary)
                             .frame(maxWidth: .infinity)
-                            .padding(.vertical, 7)
-                            .background(active ? p.invBg : Color.clear)
+                            .frame(height: 28)
+                            .background(active ? p.elevated : Color.clear)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     if code != NegativeOutputCode.allCases.last {
-                        OpticalHairline(vertical: true).frame(height: 24)
+                        OpticalHairline(vertical: true).frame(height: 28)
                     }
                 }
             }
@@ -935,22 +899,24 @@ private struct OpticalInstrumentRail: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("output-compare")
-            .help("Compare all 5 outputs side-by-side")
+            .help("Compare all outputs side-by-side")
         }
     }
 
     private func railPill(_ title: String, active: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title.uppercased())
-                .font(.system(size: 9, weight: active ? .semibold : .medium, design: .monospaced))
+                .font(.system(size: 10, weight: active ? .semibold : .medium, design: .monospaced))
                 .tracking(0.7)
-                .foregroundStyle(active ? p.invInk : p.inkSecondary)
-                .padding(.horizontal, 9)
-                .padding(.vertical, 5)
-                .background(active ? p.invBg : p.elevated, in: RoundedRectangle(cornerRadius: 5.5))
-                .overlay(RoundedRectangle(cornerRadius: 5.5).strokeBorder(active ? p.invBg : p.line, lineWidth: 0.7))
+                .foregroundStyle(active ? p.ink : p.inkSecondary)
+                .padding(.horizontal, 6)
+                .lineLimit(1).minimumScaleFactor(0.8)
+                .frame(minHeight: 28)
+                .background(active ? p.elevated : Color.clear, in: RoundedRectangle(cornerRadius: 6))
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(active ? .isSelected : [])
     }
 
     private func stepPhysics(_ v: Double) -> Double {
@@ -962,12 +928,12 @@ private struct OpticalInstrumentRail: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
                     Text(label)
-                        .font(.system(size: 8, weight: .medium, design: .monospaced))
-                        .tracking(0.9)
+                        .font(.system(size: 9, weight: .medium, design: .monospaced))
+                        .tracking(0.6)
                         .foregroundStyle(p.inkSecondary)
                     Spacer(minLength: 2)
                     Text(String(format: "%.2f×", value))
-                        .font(.system(size: 9.5, weight: .medium, design: .monospaced).monospacedDigit())
+                        .font(.system(size: 10, weight: .medium, design: .monospaced).monospacedDigit())
                         .foregroundStyle(p.ink)
                 }
                 GeometryReader { geo in
@@ -979,6 +945,7 @@ private struct OpticalInstrumentRail: View {
                 }
                 .frame(height: 6)
             }
+            .frame(minHeight: 28)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -1157,58 +1124,48 @@ struct Desktop: View {
                         if !immersive && m.hasImage {
                             VStack {
                                 Spacer()
-                                ZStack(alignment: .bottom) {
-                                    HStack {
-                                        if geo.size.width >= 1360 {
-                                            Text("\(m.edit.versionedName.uppercased())  ·  \(m.edit.outputCaption.uppercased())  ·  \(Int(m.edit.finish.gate_mm))MM")
-                                                .font(.system(size: 9, design: .monospaced))
-                                                .tracking(0.9)
-                                                .foregroundStyle(Color.white.opacity(0.45))
-                                                .lineLimit(1)
-                                        }
-                                        Spacer()
-                                        HStack(spacing: 10) { feedback }
-                                            .font(.system(size: 10, design: .monospaced))
-                                            .foregroundStyle(Color.white.opacity(0.65))
-                                    }
-                                    .padding(.horizontal, 24)
-                                    .padding(.bottom, 22)
+                                VStack(spacing: 8) {
+                                    HStack(spacing: 8) { feedback }
+                                        .font(.system(size: 10, design: .monospaced))
+                                        .foregroundStyle(Color.white.opacity(0.85))
+                                        .buttonStyle(.plain)
+                                        .background(.black.opacity(0.72), in: Capsule())
 
                                     OpticalFloatingDock {
-                                        dockItem("FIT", icon: "viewfinder", active: !detail && !m.splitDetail && !showStripNow && !showRollNow) {
+                                        OpticalDockButton(title: "FIT", icon: "viewfinder", active: !detail && !m.splitDetail && !showStripNow && !showRollNow) {
                                             m.fitPhoto()
                                             m.splitDetail = false
                                             showLinkedStrip = false
                                             m.tray = false
                                         }
                                         .keyboardShortcut("0")
-                                        dockItem("1:1", icon: "magnifyingglass", active: detail && abs(m.zoom - 1) < 0.01) {
+                                        OpticalDockButton(title: "1:1", icon: "magnifyingglass", active: detail && abs(m.zoom - 1) < 0.01) {
                                             if !detail, m.mode == "current", let pt = m.scalePoint { m.point = [pt.x, pt.y] }
                                             m.magnify(1)
                                         }
                                         .keyboardShortcut("1")
                                         if !m.stageControls.isEmpty {
-                                            dockItem("STRIP", icon: "rectangle.split.3x1", active: showStripNow) {
+                                            OpticalDockButton(title: "STRIP", icon: "rectangle.split.3x1", active: showStripNow) {
                                                 m.tray = false
                                                 showLinkedStrip.toggle()
                                             }
                                         }
                                         if m.currentRoll != nil {
-                                            dockItem("ROLL", icon: "film", active: showRollNow) {
+                                            OpticalDockButton(title: "ROLL", icon: "film", active: showRollNow) {
                                                 if !m.tray { showLinkedStrip = false }
                                                 m.tray.toggle()
                                             }
                                         }
                                         Rectangle().fill(Color.white.opacity(0.16)).frame(width: 1, height: 14).padding(.horizontal, 2)
-                                        dockItem("SPLIT", icon: "rectangle.split.2x1", active: m.splitDetail) {
+                                        OpticalDockButton(title: "SPLIT", icon: "rectangle.split.2x1", active: m.splitDetail) {
                                             m.splitDetail.toggle()
                                         }
                                         .disabled(m.mode != "current")
-                                        dockItem("CROP", icon: "crop", active: m.edit.crop != nil || m.edit.geometry != nil) {
+                                        OpticalDockButton(title: "CROP", icon: "crop", active: m.edit.crop != nil || m.edit.geometry != nil) {
                                             cropping = true
                                         }
                                         if m.edit.material == "negative" {
-                                            dockItem("4×", icon: "square.grid.2x2", active: false) {
+                                            OpticalDockButton(title: "OUTPUTS", icon: "square.grid.2x2", active: false) {
                                                 m.openScan(compareOutputs: true)
                                             }
                                         }
@@ -1223,13 +1180,14 @@ struct Desktop: View {
                         CropEditor(size: m.originalSize, current: m.edit.crop, currentGeometry: m.edit.geometry,
                                    load: m.cropProof, apply: m.setCrop)
                             .environment(\.opticalLightTable, lightTable)
+                            .preferredColorScheme(lightTable ? .light : .dark)
                             .frame(width: 780, height: 660)
                     }
 
                     // RIGHT ZONE: OPTICAL INSTRUMENT RAIL
                     if !immersive {
                         OpticalHairline(vertical: true)
-                        OpticalInstrumentRail(m: m, scale: scale, layout: layout, railWidth: railW, compactHeight: geo.size.height < 820)
+                        OpticalInstrumentRail(m: m, scale: scale, layout: layout, railWidth: railW, height: geo.size.height)
                     }
                 }
             }
@@ -1259,23 +1217,6 @@ struct Desktop: View {
         .ignoresSafeArea()
         .overlay { if m.over { Rectangle().stroke(p.coral, lineWidth: 4) } }
         .disabled(m.exporting)
-    }
-
-    private func dockItem(_ title: String, icon: String, active: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 5) {
-                Image(systemName: icon).font(.system(size: 10.5, weight: .medium))
-                Text(title)
-                    .font(.system(size: 9.5, weight: active ? .semibold : .medium, design: .monospaced))
-                    .tracking(0.8)
-            }
-            .foregroundStyle(active ? Color(red: 0.05, green: 0.05, blue: 0.06) : Color.white.opacity(0.75))
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .background(active ? Color(red: 0.953, green: 0.949, blue: 0.933) : Color.clear, in: Capsule(style: .continuous))
-            .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
     }
 }
 

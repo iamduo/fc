@@ -256,7 +256,7 @@ private fun DrawScope.drawScaleIndex(x: Float, top: Float, height: Float, signal
     )
 }
 
-internal val AxisHeaderHeight = 46.dp
+internal val AxisHeaderHeight = 48.dp
 internal val RulerHeight = 46.dp
 internal val RangeHeight = 16.dp
 internal val ProofSpacing = 4.dp

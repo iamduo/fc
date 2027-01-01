@@ -73,7 +73,7 @@ Film Computer supports two calibrated workspace polarities toggled via `OpticalM
 ### 2.2 Dimensional, Spatial & Motion Standards
 
 - **4 pt / 4 dp spatial rhythm:** `4 pt` (micro gaps, dock padding), `8 pt` (control rows, inline spacers), `12 pt` (compact card/bar spacing), `16 pt` (standard card padding), `20 pt` (sheet margins, photo well inset), `50–56 pt` (top architectural bar height).
-- **Corner radius scale (`.continuous` squircles on Apple):** `4 px` (`OpticalTag`, proof badges, rebate sprocket slots), `6 px` (inputs, segmented wells, frame counter pill), `8 px` (`OpticalCard`, preset/proof list rows), `10 px` (modal sheets, 4-Output cards, scope wells), `999 px` (`OpticalFloatingDock`, `OpticalMeterSwitch`, `OpticalModeToggle`).
+- **Corner radius scale (`.continuous` squircles on Apple):** `4 px` (`OpticalTag`, proof badges, rebate sprocket slots), `6 px` (inputs, segmented wells, frame counter pill), `8 px` (`OpticalCard`, preset/proof list rows), `10 px` (modal sheets, output comparison cards, scope wells), `999 px` (`OpticalFloatingDock`, `OpticalMeterSwitch`, `OpticalModeToggle`).
 - **Stroke & hairline ladder:** `0.5 pt` (`OpticalHairline`), `0.75 pt` (cards, inputs, secondary buttons), `1.25 pt` (Rebate Gold active borders), `1.5 pt` (Vernier needle & crop box), `2.0 pt` (active stage `NavigationRule`).
 - **Ergonomic minimum targets:** macOS `26–32 pt` pointer controls (plus keyboard shortcuts `⌘0`, `⌘1`, `⌘Z`, `⇧⌘Z`); iPadOS `≥ 44 × 44 pt` touch targets; Android `≥ 48 × 48 dp` touch targets.
 - **Motion & haptic detents:** `LensReveal` glass wipe (`520 ms`, cubic-out `1 - (1-t)³`), `OpticalMeterSwitch` / pill transitions (`180 ms`, damped spring), bayonet filter twist-lock (`360 ms`, `18°` seat), and major EV stop detents (macOS `NSHapticFeedbackManager` `.alignment`, iPadOS `UIImpactFeedbackGenerator(.light)`, Android `HapticFeedbackConstants.CLOCK_TICK`). All animations cut immediately to end state when `accessibilityReduceMotion` / reduced motion is enabled.
@@ -120,9 +120,17 @@ Every editor top bar (`CommandBar` on Mac, `Studio.bar` on iPad) **must never re
 ### 4.2 Workbench Geometry (Develop & Output)
 
 - **Mac & iPad Landscape (`width ≥ 980 pt`):** Asymmetric two-zone layout separated by a `0.5–1 px` vertical `OpticalHairline`:
-  - **Left Zone:** Calibrated darkroom `photoWell` containing the photograph, floating smoked-glass `OpticalFloatingDock` (`FIT`, `1:1`, `STRIP`, `ROLL`, `SPLIT`/`DETAIL`, `CROP`, `4×`/`PIN`), and optional toggleable bottom tray (**5-frame Linked-Crop Strip** or **35mm perforated Roll Filmstrip**).
+  - **Left Zone:** Calibrated darkroom `photoWell` containing the photograph, floating smoked-glass `OpticalFloatingDock` (`FIT`, `1:1`, `STRIP`, `ROLL`, `SPLIT`/`DETAIL`, `CROP`, `OUTPUTS`/`PIN`), and optional toggleable bottom tray (**5-frame Linked-Crop Strip** or **35mm perforated Roll Filmstrip**).
   - **Right Zone:** Fixed-width `OpticalInstrumentRail` (`364–404 pt` on Mac, `384 pt` on iPad landscape) housing numbered optical instrument modules (`01 / EXPOSURE` + live sensitometer reticle + Vernier tape, `02 / EMULSION & OPTICS` + `ArchivalRebateBadge` + gate selector + `81λ` `SpectralSensitivityCard` + `OpticalFilterBayInline` + finish micrometers, `Lab Tech` switch + ledger, and full-width monochrome inverted `Export` CTA).
 - **iPad Portrait / Split View / Android Phones:** Stacked layout with the photograph in the neutral darkroom `photoWell` above the instrument deck, preserving access to every control, stage, and secondary sheet.
+
+#### Hierarchy in the instrument rail
+
+- Give the exposure value the largest type in the rail. Use regular weight and tabular digits. When there is just one adjustment, the number opens precise entry and there is no need for a second selection button.
+- Use Rebate Gold for the two-digit section number. Set the title in primary ink and the range in secondary ink. Keep the ledger flat, with three equal columns, vertical hairlines and a gold total.
+- Put the eight film gates in one segmented control. The active segment uses the elevated surface. Leave space around each lens and mark its selection on the ring and under the name. Keep the brightest inverted fill for the primary action.
+- Plot the 81 samples from 380 to 780 nm on a dark well in either polarity. Place ticks at their measured positions with `x = width × (nm − 380) / 400`. Where vertical space is limited on Mac or iPad, the graph beside the stock name opens the full scale.
+- Use a translucent light selection inside the smoked dock. Keep captions and progress messages clear of its controls.
 
 ### 4.3 Finish Workspace (`ScanStudio` / `ScanDeck` / `ScanWorkspace`)
 

@@ -1,5 +1,33 @@
 import SwiftUI
 
+private extension Session {
+    func deckStockDetail(roll: FilmRoll?) -> String {
+        var parts: [String]
+        if let roll {
+            parts = [roll.follows(self) ? "Following roll" : "This frame only"]
+        } else if stock.isDigital {
+            parts = [stock.id == "natural" ? "Natural 2D" : "sRGB"]
+        } else {
+            parts = [stock.family, String(format: "%.0f mm", edit.finish.gate_mm)]
+        }
+        if edit.virtual == nil && stock.isUnderReview { parts.append("Under review") }
+        if !stock.isDigital, let lens = edit.lens { parts.append(lens.rawValue) }
+        if edit.oneLight == true { parts.append("One-light") }
+        if stock.slide && editingStage == .develop { parts.append(edit.slideViewName) }
+        if edit.activeScan != nil { parts.append("Finish") }
+        return parts.joined(separator: " · ")
+    }
+
+    func deckLedgerItems(_ p: OpticalPalette) -> [OpticalLedgerItem] {
+        let values = live
+        return [
+            .init(label: "MANUAL", value: axis.label(values.offset(axis))),
+            .init(label: "LAB", value: axis.label(values.contribution(axis, stock))),
+            .init(label: "TOTAL", value: axis.label(values.total(axis, stock), unit: true), tint: p.signal),
+        ]
+    }
+}
+
 // MARK: - Landscape Asymmetric 384pt Optical Instrument Rail (v3)
 
 struct OpticalInstrumentRail: View {
@@ -17,22 +45,11 @@ struct OpticalInstrumentRail: View {
     @State private var reticleDragOrigin: Double?
     @State private var pendingColor: (warmth: Double, tint: Double)?
 
+    private var compactHeight: Bool { layout.size.height < 840 }
+    private var singleAxis: Bool { session.stageControls == [session.axis] }
+
     private var diverged: Bool {
         library.editorRoll.map { !$0.follows(session) } == true
-    }
-
-    private var stockDetail: String {
-        let review = session.edit.virtual == nil && session.stock.isUnderReview ? "  Under review" : ""
-        let lens = !session.stock.isDigital ? session.edit.lens.map { "  " + $0.rawValue } ?? "" : ""
-        let gate = session.edit.oneLight == true ? "  One-light" : ""
-        let output = session.stock.slide && session.editingStage == .develop ? "  " + session.edit.slideViewName : ""
-        let scanTag = session.edit.activeScan != nil ? "  Finish" : ""
-        if let roll = library.editorRoll {
-            return (roll.follows(session) ? "Following roll" : "This frame only") + review + lens + gate + output + scanTag
-        }
-        if session.stock.id == "neutral" { return "sRGB" + gate }
-        if session.stock.id == "natural" { return "Natural 2D" + gate }
-        return session.stock.family + String(format: "  /  %.0f mm", session.edit.finish.gate_mm) + review + lens + gate + output + scanTag
     }
 
     private var activeValue: Double { session.audition ?? session.current }
@@ -44,10 +61,7 @@ struct OpticalInstrumentRail: View {
         if session.calibratingFilm {
             return "01 / FILM CALIBRATION"
         }
-        if session.editingStage == .output {
-            return "01 / " + session.title(for: session.axis).uppercased()
-        }
-        return "01 / FILM EXPOSURE"
+        return "01 / " + session.title(for: session.axis).uppercased()
     }
 
     private var cell01Range: String {
@@ -83,11 +97,19 @@ struct OpticalInstrumentRail: View {
 
     var body: some View {
         let p = OpticalPalette(lightTable: lightTable)
-        ViewThatFits(in: .vertical) {
-            railStack(p)
-            ScrollView(.vertical, showsIndicators: false) {
-                railStack(p)
+        VStack(spacing: 0) {
+            // Keep the meter and totals in view when the output controls need more space.
+            ScrollView(.vertical) {
+                VStack(spacing: 0) {
+                    cell01(p)
+                    cell02(p)
+                    OpticalHairline()
+                    cell03(p)
+                }
             }
+            .scrollBounceBehavior(.basedOnSize)
+            OpticalHairline()
+            cell04(p)
         }
         .frame(width: layout.railWidth)
         .frame(maxHeight: .infinity, alignment: .top)
@@ -95,18 +117,22 @@ struct OpticalInstrumentRail: View {
         .popover(item: $precise) { axis in
             Precision(session: session, axis: axis)
                 .environment(\.opticalLightTable, lightTable)
+                .preferredColorScheme(lightTable ? .light : .dark)
         }
         .popover(isPresented: $films) {
             FilmPanel(session: session, sideBySide: true, openLab: { editingStock = true })
                 .environment(\.opticalLightTable, lightTable)
+                .preferredColorScheme(lightTable ? .light : .dark)
         }
         .fullScreenCover(isPresented: $editingStock) {
             PadStockLab(session: session)
                 .environment(\.opticalLightTable, lightTable)
+                .preferredColorScheme(lightTable ? .light : .dark)
         }
         .popover(isPresented: $lab) {
             LabPanel(session: session)
                 .environment(\.opticalLightTable, lightTable)
+                .preferredColorScheme(lightTable ? .light : .dark)
         }
         .onDisappear {
             scrubbing = false
@@ -116,34 +142,20 @@ struct OpticalInstrumentRail: View {
         }
     }
 
-    private func railStack(_ p: OpticalPalette) -> some View {
-        VStack(spacing: 0) {
-            cell01(p)
-            OpticalHairline()
-            cell02(p)
-            OpticalHairline()
-            cell03(p)
-            OpticalHairline()
-            cell04(p)
-            Spacer(minLength: 0)
-        }
-    }
-
-    // MARK: Cell 01 — Monumental Readout, Stage Axis Pills & Live Optical Reticle
+    // MARK: - Measurement and optical reticle
 
     private func cell01(_ p: OpticalPalette) -> some View {
-        let compactHeight = layout.size.height < 780
-        let reticleSize: CGFloat = compactHeight ? 108 : 122
-        return VStack(alignment: .leading, spacing: compactHeight ? 8 : 11) {
+        let reticleSize: CGFloat = compactHeight ? 104 : 124
+        return VStack(alignment: .leading, spacing: compactHeight ? 4 : 8) {
             OpticalSectionHeader(title: cell01Title, detail: cell01Range)
 
-            HStack(alignment: .center, spacing: 10) {
-                VStack(alignment: .leading, spacing: compactHeight ? 7 : 10) {
+            HStack(alignment: .center, spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
                     if session.stageControls.isEmpty {
-                        VStack(alignment: .leading, spacing: 3) {
+                        VStack(alignment: .leading, spacing: 4) {
                             Text(session.edit.lightbox ? "D50" : "BASE")
-                                .font(.system(size: compactHeight ? 34 : 40, weight: .light).monospacedDigit())
-                                .tracking(-1.4)
+                                .font(.system(size: compactHeight ? 40 : 44).monospacedDigit())
+                                .tracking(-1)
                                 .foregroundStyle(p.ink)
                             Text(session.edit.lightbox ? "TRANSPARENCY · LIGHTBOX" : "NORMALIZED · LAB SCAN")
                                 .font(.system(size: 9, weight: .medium, design: .monospaced))
@@ -151,26 +163,8 @@ struct OpticalInstrumentRail: View {
                                 .foregroundStyle(p.inkSecondary)
                         }
                     } else {
-                        Button {
-                            precise = session.axis
-                        } label: {
-                            HStack(alignment: .firstTextBaseline, spacing: 5) {
-                                Text(session.axis.label(activeValue, unit: false))
-                                    .font(.system(size: compactHeight ? 34 : 40, weight: .light).monospacedDigit())
-                                    .tracking(-1.6)
-                                    .foregroundStyle(p.ink)
-                                    .lineLimit(1).minimumScaleFactor(0.72)
-                                Text(session.axis.ev ? "EV" : "CC")
-                                    .font(.system(size: 10, weight: .medium, design: .monospaced))
-                                    .tracking(1.0)
-                                    .foregroundStyle(p.inkSecondary)
-                            }
-                            .contentShape(Rectangle())
-                        }
-                        .accessibilityHidden(true)
-
-                        // Axis pills & calibration back button
-                        VStack(alignment: .leading, spacing: 6) {
+                        railAxisButton(session.axis, palette: p, readout: true)
+                        VStack(alignment: .leading, spacing: 0) {
                             if session.calibratingFilm {
                                 Button { session.activate(.exposure) } label: {
                                     HStack(spacing: 4) {
@@ -180,23 +174,25 @@ struct OpticalInstrumentRail: View {
                                             .tracking(0.8)
                                     }
                                     .foregroundStyle(p.inkSecondary)
-                                    .frame(minHeight: 28, alignment: .leading)
+                                    .frame(minHeight: 44, alignment: .leading)
                                     .contentShape(Rectangle())
                                 }
                                 .accessibilityIdentifier("back-to-exposure")
                                 .accessibilityHint("Return to the exposure scale and keep the film calibration")
                             }
 
-                            HStack(spacing: 5) {
-                                ForEach(session.stageControls) { c in
-                                    railAxisPill(c, palette: p)
+                            if !singleAxis {
+                                HStack(spacing: 4) {
+                                    ForEach(session.stageControls) { c in
+                                        railAxisButton(c, palette: p)
+                                    }
                                 }
                             }
 
-                            if session.stageControls.count == 1 {
+                            if singleAxis {
                                 if session.stock.slide {
                                     Button { session.openFilmCalibration() } label: {
-                                        HStack(spacing: 5) {
+                                        HStack(spacing: 4) {
                                             if session.hasFilmCalibration {
                                                 Circle().fill(p.coral).frame(width: 5, height: 5)
                                             }
@@ -206,7 +202,7 @@ struct OpticalInstrumentRail: View {
                                             Image(systemName: "chevron.right").font(.system(size: 9))
                                         }
                                         .foregroundStyle(p.inkSecondary)
-                                        .frame(minHeight: 28, alignment: .leading)
+                                        .frame(minHeight: 44, alignment: .leading)
                                         .contentShape(Rectangle())
                                     }
                                     .accessibilityIdentifier("film-calibration")
@@ -215,7 +211,7 @@ struct OpticalInstrumentRail: View {
                                     .accessibilityHint("Adjust the slide film’s warmth and tint")
                                 } else if session.stock.paper {
                                     Button { session.selectStage(.output) } label: {
-                                        HStack(spacing: 5) {
+                                        HStack(spacing: 4) {
                                             Text("OUTPUT · \((NegativeOutputCode(rawValue: session.edit.scanOutputID)?.title ?? "Endura").uppercased())")
                                                 .font(.system(size: 9.5, weight: .medium, design: .monospaced))
                                                 .tracking(0.8)
@@ -223,7 +219,7 @@ struct OpticalInstrumentRail: View {
                                             Image(systemName: "chevron.right").font(.system(size: 9))
                                         }
                                         .foregroundStyle(p.inkSecondary)
-                                        .frame(minHeight: 28, alignment: .leading)
+                                        .frame(minHeight: 44, alignment: .leading)
                                         .contentShape(Rectangle())
                                     }
                                     .accessibilityIdentifier("current-output")
@@ -235,47 +231,55 @@ struct OpticalInstrumentRail: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-                OpticalReticleView(
-                    mode: reticleMode,
-                    size: reticleSize,
-                    onValueDelta: { delta in
-                        guard !session.stageControls.isEmpty else { return }
-                        let base = reticleDragOrigin ?? session.current
-                        if reticleDragOrigin == nil { reticleDragOrigin = base }
-                        let next = session.axis.bounded(base + delta * session.axis.limit * 0.55, from: session.current)
-                        reticleDragOrigin = next
-                        session.preview(next)
-                    },
-                    onColorDrag: { warmth, tint in
-                        let w = Control.warmth.bounded(warmth, from: session.edit.offset(.warmth))
-                        let t = Control.tint.bounded(tint, from: session.edit.offset(.tint))
-                        pendingColor = (w, t)
-                        if session.axis == .warmth { session.preview(w) }
-                        else if session.axis == .tint { session.preview(t) }
-                    },
-                    onCommit: {
-                        if let color = pendingColor {
-                            pendingColor = nil
-                            session.preview(nil)
-                            session.update(historyLabel: "Color balance", coalesceKey: "develop:colorhead") {
-                                $0.manual[.warmth] = color.warmth
-                                $0.manual[.tint] = color.tint
-                            }
-                        } else if reticleDragOrigin != nil {
-                            reticleDragOrigin = nil
-                            session.apply()
-                        }
-                    }
-                )
+                if session.stageControls.isEmpty {
+                    OpticalReticleView(mode: reticleMode, size: reticleSize)
+                } else {
+                    interactiveReticle(size: reticleSize)
+                }
             }
         }
-        .padding(.horizontal, 18)
-        .padding(.vertical, compactHeight ? 11 : 14)
+        .padding(.horizontal, 20)
+        .padding(.top, compactHeight ? 12 : 16)
     }
 
-    private func railAxisPill(_ c: Control, palette p: OpticalPalette) -> some View {
+    private func interactiveReticle(size: CGFloat) -> some View {
+        OpticalReticleView(
+            mode: reticleMode,
+            size: size,
+            onValueDelta: { delta in
+                let base = reticleDragOrigin ?? session.current
+                if reticleDragOrigin == nil { reticleDragOrigin = base }
+                let next = session.axis.bounded(base + delta * session.axis.limit * 0.55, from: session.current)
+                reticleDragOrigin = next
+                session.preview(next)
+            },
+            onColorDrag: { warmth, tint in
+                let w = Control.warmth.bounded(warmth, from: session.edit.offset(.warmth))
+                let t = Control.tint.bounded(tint, from: session.edit.offset(.tint))
+                pendingColor = (w, t)
+                if session.axis == .warmth { session.preview(w) }
+                else if session.axis == .tint { session.preview(t) }
+            },
+            onCommit: {
+                if let color = pendingColor {
+                    pendingColor = nil
+                    session.preview(nil)
+                    session.update(historyLabel: "Color balance", coalesceKey: "develop:colorhead") {
+                        $0.manual[.warmth] = color.warmth
+                        $0.manual[.tint] = color.tint
+                    }
+                } else if reticleDragOrigin != nil {
+                    reticleDragOrigin = nil
+                    session.apply()
+                }
+            }
+        )
+    }
+
+    private func railAxisButton(_ c: Control, palette p: OpticalPalette, readout: Bool = false) -> some View {
         let active = c == session.axis
-        let single = session.stageControls.count == 1
+        let locked = session.edit.pins.contains(c)
+        let auto = c == .exposure && session.frame.raw && session.edit.autoExposure == true
         let shortName: String = {
             switch c {
             case .exposure: return "Film EV"
@@ -289,34 +293,45 @@ struct OpticalInstrumentRail: View {
             case .tint: return "Tint"
             }
         }()
-        let valText = c.label(session.live.offset(c), unit: c.ev && single)
         let fullA11yLabel = "\(session.title(for: c)) \(c.label(session.live.offset(c), unit: c.ev))"
-            + (session.edit.pins.contains(c) ? ", locked" : "")
-            + (c == .exposure && session.frame.raw && session.edit.autoExposure == true ? ", Auto" : "")
+            + (locked ? ", locked" : "") + (auto ? ", Auto" : "")
 
         return Button {
             if active { precise = c } else { session.activate(c) }
         } label: {
-            HStack(spacing: 4) {
-                if session.edit.pins.contains(c) {
-                    Image(systemName: "lock.fill").font(.system(size: 8.5))
+            if readout {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(c.label(activeValue))
+                        .font(.system(size: compactHeight ? 40 : 44).monospacedDigit())
+                        .tracking(-1)
+                        .foregroundStyle(p.ink)
+                        .lineLimit(1).minimumScaleFactor(0.72)
+                    Text(c.ev ? "EV" : "CC")
+                    if singleAxis {
+                        if locked { Image(systemName: "lock.fill") }
+                        if auto { Text("AUTO") }
+                        Image(systemName: "chevron.down")
+                    }
                 }
-                Text(single ? "\(shortName)  \(valText)" : shortName)
-                    .font(.system(size: 10, weight: active ? .semibold : .medium, design: .monospaced).monospacedDigit())
-                    .lineLimit(1).minimumScaleFactor(0.78)
-                if c == .exposure && session.frame.raw && session.edit.autoExposure == true {
-                    Text("AUTO").font(.system(size: 8, weight: .bold, design: .monospaced))
+                .font(.system(size: 10, weight: .medium, design: .monospaced))
+                .foregroundStyle(p.inkSecondary)
+                .frame(minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+            } else {
+                HStack(spacing: 4) {
+                    if locked { Image(systemName: "lock.fill").font(.system(size: 9)) }
+                    Text(shortName)
+                        .font(.system(size: 11, weight: .medium))
+                    if auto { Text("AUTO").font(.system(size: 9, weight: .medium, design: .monospaced)) }
                 }
+                .lineLimit(1).minimumScaleFactor(0.78)
+                .foregroundStyle(active ? p.ink : p.inkSecondary)
+                .padding(.horizontal, 4)
+                .frame(minWidth: 44, maxWidth: .infinity, minHeight: 32)
+                .background(active ? p.elevated : Color.clear, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
             }
-            .foregroundStyle(active ? p.invInk : p.inkSecondary)
-            .padding(.horizontal, single ? 10 : 8)
-            .frame(height: 30)
-            .background(active ? p.invBg : p.elevated, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .strokeBorder(active ? p.invBg : p.line, lineWidth: 0.8)
-            )
-            .contentShape(Rectangle())
         }
         .accessibilityElement(children: .ignore)
         .accessibilityIdentifier(c.id)
@@ -324,19 +339,20 @@ struct OpticalInstrumentRail: View {
         .accessibilityHint(active && c == .exposure && session.frame.raw
             ? "Set the offset, RAW exposure or Auto exposure" : active ? "Enter a precise value" : "Select this scale")
         .accessibilityAddTraits(active ? [.isButton, .isSelected] : .isButton)
+        // For a single axis the readout itself owns the precision action and VoiceOver label.
+        .accessibilityHidden(readout && !singleAxis)
     }
 
     // MARK: Cell 02 — Etched Vernier Tape + Range Bar (+ Output Bar in Negative Output)
 
     private func cell02(_ p: OpticalPalette) -> some View {
-        let compactHeight = layout.size.height < 780
-        return VStack(spacing: compactHeight ? 6 : 8) {
+        VStack(spacing: compactHeight ? 4 : 8) {
             if session.editingStage == .output && session.stock.paper {
                 outputSelectorBlock(p)
-                    .padding(.horizontal, 18)
+                    .padding(.horizontal, 20)
             } else if session.editingStage == .output && session.stock.isBW {
                 bwOutputBlock(p)
-                    .padding(.horizontal, 18)
+                    .padding(.horizontal, 20)
             }
 
             if !session.stageControls.isEmpty {
@@ -355,7 +371,7 @@ struct OpticalInstrumentRail: View {
                     subdivisions: 10,
                     precision: 0.01,
                     compact: true,
-                    height: compactHeight ? 40 : 44,
+                    height: 44,
                     canDecrement: canDec,
                     canIncrement: canInc,
                     decrementLabel: "Decrease " + session.title(for: axis),
@@ -385,18 +401,15 @@ struct OpticalInstrumentRail: View {
                     rightLabel: axis.shortLabel(domain.upperBound, unit: true),
                     compact: true
                 )
-                .padding(.horizontal, 16)
+                .padding(.horizontal, 20)
             } else if session.editingStage == .output && session.stock.slide {
                 VStack(alignment: .leading, spacing: 8) {
                     OpticalSectionHeader(title: "02 / TRANSPARENCY VIEW", detail: "E-6 POSITIVE")
                     HStack(spacing: 0) {
                         slideSegment("LIGHTBOX · D50", lightbox: true, palette: p)
-                        OpticalHairline(vertical: true).frame(height: 30)
                         slideSegment("LAB SCAN", lightbox: false, palette: p)
                     }
-                    .background(p.surface, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(p.line, lineWidth: 0.8))
-                    .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    .background(p.surface, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
 
                     Text(session.edit.lightbox
                          ? "Viewed over calibrated D50 illumination. Clear film base retains its optical cast."
@@ -405,10 +418,10 @@ struct OpticalInstrumentRail: View {
                         .foregroundStyle(p.inkSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                .padding(.horizontal, 18)
+                .padding(.horizontal, 20)
             }
         }
-        .padding(.vertical, compactHeight ? 8 : 11)
+        .padding(.vertical, compactHeight ? 8 : 12)
     }
 
     private func slideSegment(_ title: String, lightbox: Bool, palette p: OpticalPalette) -> some View {
@@ -417,13 +430,11 @@ struct OpticalInstrumentRail: View {
             Text(title)
                 .font(.system(size: 9.5, weight: selected ? .semibold : .medium, design: .monospaced))
                 .tracking(0.8)
-                .foregroundStyle(selected ? p.invInk : p.inkSecondary)
-                .frame(maxWidth: .infinity).frame(height: 32)
-                .background(selected ? p.invBg : Color.clear)
-                .contentShape(Rectangle())
+                .outputSegment(selected: selected, palette: p)
         }
         .accessibilityIdentifier(lightbox ? "rail-slide-lightbox" : "rail-slide-labscan")
         .accessibilityLabel(lightbox ? "Switch to D50 Lightbox" : "Switch to Lab Scan")
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private func outputSelectorBlock(_ p: OpticalPalette) -> some View {
@@ -435,7 +446,7 @@ struct OpticalInstrumentRail: View {
             .labScanM: "Scan M",
             .drumScan: "Drum",
         ]
-        return VStack(spacing: 7) {
+        return VStack(spacing: 4) {
             HStack(spacing: 8) {
                 Menu {
                     Picker("Output", selection: Binding(get: { selection }, set: { session.chooseOutput($0) })) {
@@ -446,15 +457,12 @@ struct OpticalInstrumentRail: View {
                     .pickerStyle(.inline)
                     Divider()
                     Button(action: compareOutputs) {
-                        Label("Compare 5", systemImage: "square.grid.2x2")
+                        Label("Compare \(NegativeOutputCode.allCases.count)", systemImage: "square.grid.2x2")
                     }
                     .accessibilityIdentifier("output-compare")
                 } label: {
-                    HStack(spacing: 6) {
-                        Text("02 / OUTPUT")
-                            .font(.system(size: 9.5, weight: .medium, design: .monospaced))
-                            .tracking(1.0)
-                            .foregroundStyle(p.inkSecondary)
+                    HStack(spacing: 8) {
+                        OpticalSectionHeader(title: "02 / OUTPUT").fixedSize()
                         Text(selection.title)
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(p.ink)
@@ -463,7 +471,7 @@ struct OpticalInstrumentRail: View {
                             .font(.system(size: 9.5))
                             .foregroundStyle(p.inkSecondary)
                     }
-                    .frame(minHeight: 28)
+                    .frame(minHeight: 44)
                     .contentShape(Rectangle())
                 }
                 .accessibilityIdentifier("output-menu")
@@ -474,41 +482,31 @@ struct OpticalInstrumentRail: View {
                 Button(action: compareOutputs) {
                     HStack(spacing: 4) {
                         Image(systemName: "square.grid.2x2").font(.system(size: 10))
-                        Text("4×").font(.system(size: 9.5, weight: .semibold, design: .monospaced))
+                        Text("Compare").font(.system(size: 12, weight: .medium))
                     }
-                    .foregroundStyle(p.ink)
-                    .padding(.horizontal, 8).frame(height: 26)
-                    .background(p.elevated, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(p.line, lineWidth: 0.8))
+                    .foregroundStyle(p.inkSecondary)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
                 }
                 .accessibilityIdentifier("output-compare-rail")
-                .accessibilityLabel("Compare five outputs")
+                .accessibilityLabel("Compare outputs")
             }
 
-            // Crisp 4-segment Endura | CA II | 2383 | Scan M bar
             HStack(spacing: 0) {
-                ForEach(Array(NegativeOutputCode.allCases.enumerated()), id: \.element) { idx, code in
-                    if idx > 0 {
-                        OpticalHairline(vertical: true).frame(height: 28)
-                    }
+                ForEach(NegativeOutputCode.allCases) { code in
                     let active = selection == code
                     Button { session.chooseOutput(code) } label: {
                         Text((shortNames[code] ?? code.title).uppercased())
                             .font(.system(size: 9, weight: active ? .semibold : .medium, design: .monospaced))
                             .tracking(0.6)
-                            .foregroundStyle(active ? p.invInk : p.inkSecondary)
-                            .frame(maxWidth: .infinity).frame(height: 28)
-                            .background(active ? p.invBg : Color.clear)
-                            .contentShape(Rectangle())
+                            .outputSegment(selected: active, palette: p)
                     }
                     .accessibilityIdentifier("quick-output-\(code.rawValue)")
                     .accessibilityLabel("Select output \(code.title)")
                     .accessibilityAddTraits(active ? .isSelected : [])
                 }
             }
-            .background(p.surface, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(p.line, lineWidth: 0.8))
-            .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .background(p.surface, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
         }
     }
 
@@ -534,15 +532,15 @@ struct OpticalInstrumentRail: View {
                         .font(.system(size: 9, weight: .semibold, design: .monospaced))
                         .tracking(0.6)
                         .foregroundStyle(session.edit.isBWSplitGrade ? p.signal : p.inkSecondary)
-                        .padding(.horizontal, 8).frame(height: 28)
-                        .background(p.surface, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .strokeBorder(session.edit.isBWSplitGrade ? p.signal : p.line, lineWidth: 0.8))
+                        .padding(.horizontal, 8).frame(minWidth: 44, minHeight: 32)
+                        .background(session.edit.isBWSplitGrade ? p.elevated : p.surface,
+                                    in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                 }
             }
             HStack(spacing: 0) {
-                ForEach(Array(BWPaperTone.allCases.enumerated()), id: \.element) { idx, tone in
-                    if idx > 0 { OpticalHairline(vertical: true).frame(height: 30) }
+                ForEach(BWPaperTone.allCases, id: \.self) { tone in
                     let active = (session.edit.bwTone ?? .neutralFB) == tone
                     Button {
                         session.update { $0.bwTone = tone == .neutralFB ? nil : tone }
@@ -550,16 +548,12 @@ struct OpticalInstrumentRail: View {
                         Text(tone.shortTitle.uppercased())
                             .font(.system(size: 9.5, weight: active ? .semibold : .medium, design: .monospaced))
                             .tracking(0.6)
-                            .foregroundStyle(active ? p.invInk : p.inkSecondary)
-                            .frame(maxWidth: .infinity).frame(height: 30)
-                            .background(active ? p.invBg : Color.clear)
-                            .contentShape(Rectangle())
+                            .outputSegment(selected: active, palette: p)
                     }
+                    .accessibilityAddTraits(active ? .isSelected : [])
                 }
             }
-            .background(p.surface, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(p.line, lineWidth: 0.8))
-            .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .background(p.surface, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
 
             if session.edit.isBWSplitGrade {
                 let sSoft = session.edit.bwSplitSoft ?? 0.0
@@ -608,86 +602,68 @@ struct OpticalInstrumentRail: View {
 
     // MARK: Cell 03 — Archival Rebate, Format Gates, 81λ Spectral Sensitivity & Optical Filter Bay
 
+    private func spectrum(compact: Bool) -> some View {
+        SpectralSensitivityCard(
+            stockID: session.stock.id,
+            mountedFilter: session.edit.lens,
+            mountedBWFilter: session.edit.activeBWFilter,
+            chartHeight: compactHeight ? 40 : 64,
+            compact: compact
+        )
+    }
+
     private func cell03(_ p: OpticalPalette) -> some View {
-        let compactHeight = layout.size.height < 780
-        let meta = ArchivalRebateBadge.parseMetadata(stockID: session.stock.id, family: session.stock.family)
-        let gates = FilmOptions.gates
-        return VStack(alignment: .leading, spacing: compactHeight ? 8 : 11) {
+        let meta = ArchivalRebateBadge.parseMetadata(stockID: session.stock.id, stockName: session.stock.name, family: session.stock.family)
+        let stockDetail = session.deckStockDetail(roll: library.editorRoll)
+        let compactPlot = !session.stock.isDigital && layout.size.height < 820 && session.editingStage == .output
+        return VStack(alignment: .leading, spacing: compactHeight ? 8 : 12) {
             OpticalSectionHeader(
-                title: "03 / FILM & OPTICS",
-                detail: diverged ? "FRAME OVERRIDE" : session.stock.family.uppercased()
+                title: session.editingStage == .output ? "03 / EMULSION & OPTICS" : "02 / EMULSION & OPTICS",
+                detail: diverged ? "FRAME OVERRIDE" : ""
             )
 
-            HStack(alignment: .center, spacing: 11) {
-                ArchivalRebateBadge(
-                    chemistry: meta.chem,
-                    balance: meta.bal,
-                    speed: meta.speed,
-                    diverged: diverged
-                )
-
-                VStack(alignment: .leading, spacing: 7) {
-                    Button { films = true } label: {
-                        VStack(alignment: .leading, spacing: 3) {
-                            HStack(spacing: 6) {
-                                Text(session.filmName)
-                                    .font(.system(size: 16.5, weight: .semibold))
-                                    .tracking(-0.35)
-                                    .foregroundStyle(p.ink)
-                                    .lineLimit(1).minimumScaleFactor(0.78)
-                                Image(systemName: "chevron.down")
-                                    .font(.system(size: 10.5, weight: .medium))
-                                    .foregroundStyle(p.inkSecondary)
-                                Spacer(minLength: 0)
-                            }
+            HStack(spacing: 12) {
+                Button { films = true } label: {
+                    HStack(spacing: 12) {
+                        ArchivalRebateBadge(
+                            chemistry: meta.chem,
+                            balance: meta.bal,
+                            speed: meta.speed,
+                            diverged: diverged
+                        )
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(session.filmName)
+                                .font(.system(size: 18, weight: .medium))
+                                .tracking(-0.35)
+                                .foregroundStyle(p.ink)
+                                .lineLimit(1).minimumScaleFactor(0.78)
                             Text(stockDetail)
                                 .font(.system(size: 10, design: .monospaced))
-                                .foregroundStyle(diverged ? p.coral : p.inkSecondary)
-                                .lineLimit(1).minimumScaleFactor(0.78)
+                                .foregroundStyle(diverged ? p.signal : p.inkSecondary)
+                                .lineLimit(2).minimumScaleFactor(0.85)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(Rectangle())
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(p.inkSecondary)
                     }
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityIdentifier("stocks")
-                    .accessibilityLabel("\(session.filmName), \(stockDetail)")
-                    .accessibilityHint("Opens film stock and settings")
-
-                    if !session.stock.isDigital {
-                        HStack(spacing: 4) {
-                            ForEach(gates, id: \.self) { mm in
-                                let active = Double(mm) == session.edit.finish.gate_mm
-                                Button {
-                                    session.update { $0.finish.gate_mm = Double(mm) }
-                                } label: {
-                                    Text("\(mm)mm")
-                                        .font(.system(size: 9, weight: active ? .semibold : .medium, design: .monospaced))
-                                        .foregroundStyle(active ? p.invInk : p.inkSecondary)
-                                        .frame(maxWidth: .infinity).frame(height: 24)
-                                        .background(active ? p.invBg : p.surface,
-                                                    in: RoundedRectangle(cornerRadius: 5, style: .continuous))
-                                        .overlay(
-                                            RoundedRectangle(cornerRadius: 5, style: .continuous)
-                                                .strokeBorder(active ? p.invBg : p.line, lineWidth: 0.7)
-                                        )
-                                        .contentShape(Rectangle())
-                                }
-                                .accessibilityIdentifier("rail-gate-\(mm)")
-                                .accessibilityLabel("Format \(mm) mm")
-                                .accessibilityAddTraits(active ? .isSelected : [])
-                            }
-                        }
-                    }
+                    .contentShape(Rectangle())
                 }
+                .accessibilityElement(children: .ignore)
+                .accessibilityIdentifier("stocks")
+                .accessibilityLabel("\(session.filmName), \(stockDetail)")
+                .accessibilityHint("Opens film stock and settings")
+                if compactPlot { spectrum(compact: true) }
             }
 
             if !session.stock.isDigital {
-                SpectralSensitivityCard(
-                    stockID: session.stock.id,
-                    mountedFilter: session.edit.lens,
-                    mountedBWFilter: session.edit.activeBWFilter,
-                    chartHeight: compactHeight ? 42 : 50
-                )
+                OpticalFormatSelector(gates: FilmOptions.gates, selected: session.edit.finish.gate_mm) { mm in
+                    session.update { $0.finish.gate_mm = Double(mm) }
+                }
+                // Eight gates at the 44 pt touch minimum need 352 pt of the 384 pt rail.
+                .padding(.horizontal, -4)
+
+                if !compactPlot { spectrum(compact: false) }
 
                 if session.stock.isBW {
                     BWWrattenBayInline(
@@ -711,40 +687,34 @@ struct OpticalInstrumentRail: View {
                 }
             }
         }
-        .padding(.horizontal, 18)
-        .padding(.vertical, compactHeight ? 10 : 13)
+        .padding(.horizontal, 20)
+        .padding(.vertical, compactHeight ? 8 : 16)
     }
 
     // MARK: Cell 04 — Precision Monochrome Meter Switch & 3-Column Optical Ledger
 
     private func cell04(_ p: OpticalPalette) -> some View {
-        let compactHeight = layout.size.height < 780
-        let axis = session.axis
-        let values = session.live
         let meterCaption: String = {
             if !session.edit.assisted { return "Manual only" }
             let src = session.edit.subject != nil ? "Spot" : (session.stock.decision?.source == "face" ? "Faces" : "Frame")
             return "\(session.edit.intent.title) · \(src)"
         }()
-        return VStack(alignment: .leading, spacing: compactHeight ? 7 : 10) {
-            HStack(spacing: 10) {
+        return VStack(alignment: .leading, spacing: compactHeight ? 4 : 8) {
+            HStack(spacing: 12) {
                 Button { lab = true } label: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 6) {
-                            Text("04 / LAB TECH")
-                                .font(.system(size: 9.5, weight: .medium, design: .monospaced))
-                                .tracking(1.0)
-                                .foregroundStyle(p.inkSecondary)
-                            Image(systemName: "chevron.right")
-                                .font(.system(size: 8.5, weight: .semibold))
-                                .foregroundStyle(p.inkTertiary)
-                        }
+                    HStack(spacing: 8) {
+                        OpticalSectionHeader(title: session.editingStage == .output ? "04 / LAB TECH" : "03 / LAB TECH")
+                            .fixedSize()
+                        Spacer(minLength: 0)
                         Text(meterCaption)
-                            .font(.system(size: 13.5, weight: .medium))
-                            .foregroundStyle(p.ink)
-                            .lineLimit(1)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(p.inkSecondary)
+                            .lineLimit(1).minimumScaleFactor(0.8)
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundStyle(p.inkSecondary)
                     }
-                    .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
+                    .frame(minHeight: 44)
                     .contentShape(Rectangle())
                 }
                 .accessibilityIdentifier("lab")
@@ -755,21 +725,25 @@ struct OpticalInstrumentRail: View {
                     session.update { $0.assisted.toggle() }
                 }
                 .accessibilityLabel("Toggle Lab Tech")
-                .accessibilityValue(session.edit.assisted ? "On" : "Off")
             }
 
             if !session.stageControls.isEmpty {
                 Button { lab = true } label: {
-                    OpticalLedger(items: [
-                        OpticalLedgerItem(label: "MANUAL", value: axis.label(values.offset(axis))),
-                        OpticalLedgerItem(label: "LAB", value: axis.label(values.contribution(axis, session.stock))),
-                        OpticalLedgerItem(label: "TOTAL", value: axis.label(values.total(axis, session.stock), unit: true), tint: p.coral),
-                    ])
+                    OpticalLedger(items: session.deckLedgerItems(p))
                 }
             }
         }
-        .padding(.horizontal, 18)
-        .padding(.vertical, compactHeight ? 10 : 13)
+        .padding(.horizontal, 20)
+        .padding(.vertical, compactHeight ? 8 : 16)
+    }
+}
+
+private extension View {
+    func outputSegment(selected: Bool, palette p: OpticalPalette) -> some View {
+        foregroundStyle(selected ? p.ink : p.inkSecondary)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .background(selected ? p.elevated : Color.clear, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .contentShape(Rectangle())
     }
 }
 
@@ -842,7 +816,7 @@ struct Deck: View {
                 HStack(spacing: 8) {
                     stock
                     if !layout.compact && !session.stock.isDigital && !(session.editingStage == .output && session.stock.paper) {
-                        compactFilterPill(p)
+                        compactFilterButton(p)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -850,19 +824,19 @@ struct Deck: View {
                 OpticalHairline(vertical: true).frame(height: 52)
                 readout(p).frame(width: layout.compact ? layout.width * 0.48 : min(370, layout.width * 0.46))
             }
-            .frame(height: layout.compact ? 84 : 82)
+            .frame(height: 88)
         }
         .padding(.horizontal, layout.margin)
         .background(p.rail)
     }
 
-    private func compactFilterPill(_ p: OpticalPalette) -> some View {
+    private func compactFilterButton(_ p: OpticalPalette) -> some View {
         let mounted = session.edit.lens
         let bwMounted = session.edit.activeBWFilter
         let label = session.stock.isBW ? (bwMounted?.shortTitle ?? "WRATTEN") : (mounted?.rawValue ?? "GLASS")
         let isActive = session.stock.isBW ? (bwMounted != nil) : (mounted != nil)
         return Button { showingBayonet = true } label: {
-            HStack(spacing: 5) {
+            HStack(spacing: 4) {
                 if !session.stock.isBW, let mounted {
                     FilterRing(lens: mounted, seated: false)
                         .frame(width: 18, height: 18)
@@ -872,12 +846,12 @@ struct Deck: View {
                         .frame(width: 14, height: 14)
                 }
                 Text(label)
-                    .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
+                    .font(.system(size: 10, weight: .medium, design: .monospaced))
                     .foregroundStyle(isActive ? p.ink : p.inkSecondary)
             }
-            .padding(.horizontal, 8).frame(height: 30)
-            .background(p.surface, in: Capsule(style: .continuous))
-            .overlay(Capsule(style: .continuous).strokeBorder(isActive ? p.lineStrong : p.line, lineWidth: 0.8))
+            .fixedSize()
+            .padding(.horizontal, 4)
+            .frame(minWidth: 44, minHeight: 44)
             .contentShape(Rectangle())
         }
         .accessibilityIdentifier("portrait-filter-pill")
@@ -919,37 +893,23 @@ struct Deck: View {
         }
     }
 
-    private var stockDetail: String {
-        let review = session.edit.virtual == nil && session.stock.isUnderReview ? "  Under review" : ""
-        let lens = !session.stock.isDigital ? session.edit.lens.map { "  " + $0.rawValue } ?? "" : ""
-        let gate = session.edit.oneLight == true ? "  One-light" : ""
-        let output = session.stock.slide && session.editingStage == .develop ? "  " + session.edit.slideViewName : ""
-        let scanTag = session.edit.activeScan != nil ? "  Finish" : ""
-        if let roll = library.editorRoll {
-            return (roll.follows(session) ? "Following roll" : "This frame only") + review + lens + gate + output + scanTag
-        }
-        if session.stock.id == "neutral" { return "sRGB" + gate }
-        if session.stock.id == "natural" { return "Natural 2D" + gate }
-        return session.stock.family + String(format: "  /  %.0f mm", session.edit.finish.gate_mm) + review + lens + gate + output + scanTag
-    }
-
     private func stockLabel(title: String, detail: String) -> some View {
         let p = OpticalPalette(lightTable: lightTable)
         let diverged = library.editorRoll.map { !$0.follows(session) } == true
-        return HStack(spacing: 10) {
-            StockRule(diverged: diverged).frame(height: layout.compact ? 42 : 50)
-            VStack(alignment: .leading, spacing: 5) {
-                HStack(spacing: 6) {
+        return HStack(spacing: 8) {
+            StockRule(diverged: diverged).frame(height: layout.compact ? 40 : 48)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 8) {
                     Text(title)
-                        .font(.system(size: layout.compact ? 16 : 19, weight: .semibold))
-                        .tracking(-0.45)
+                        .font(.system(size: layout.compact ? 16 : 18, weight: .medium))
+                        .tracking(-0.35)
                         .foregroundStyle(p.ink)
                     Image(systemName: "chevron.down")
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(p.inkSecondary)
                 }
                 Text(detail)
-                    .font(.system(size: layout.compact ? 10.5 : 12, design: .monospaced))
+                    .font(.system(size: layout.compact ? 10 : 11, design: .monospaced))
                     .foregroundStyle(diverged ? p.coral : p.inkSecondary)
             }
         }
@@ -976,7 +936,7 @@ struct Deck: View {
             .pickerStyle(.inline)
             Divider()
             Button(action: compareOutputs) {
-                Label("Compare 4", systemImage: "square.grid.2x2")
+                Label("Compare \(NegativeOutputCode.allCases.count)", systemImage: "square.grid.2x2")
             }
             .accessibilityIdentifier("output-compare")
         } label: {
@@ -988,17 +948,19 @@ struct Deck: View {
 
     private var filmPicker: some View {
         Button { films = true } label: {
-            stockLabel(title: session.filmName, detail: stockDetail)
+            stockLabel(title: session.filmName, detail: session.deckStockDetail(roll: library.editorRoll))
         }
         .accessibilityIdentifier("stocks")
         .accessibilityHint("Opens film stock and settings")
         .popover(isPresented: $films) {
             FilmPanel(session: session, sideBySide: false, openLab: { editingStock = true })
                 .environment(\.opticalLightTable, lightTable)
+                .preferredColorScheme(lightTable ? .light : .dark)
         }
         .fullScreenCover(isPresented: $editingStock) {
             PadStockLab(session: session)
                 .environment(\.opticalLightTable, lightTable)
+                .preferredColorScheme(lightTable ? .light : .dark)
         }
     }
 
@@ -1006,11 +968,11 @@ struct Deck: View {
         let p = OpticalPalette(lightTable: lightTable)
         let port = Viewport(size: viewport, aspect: session.aspect)
         let space = port.split(session.detailVisible)
-        return HStack(spacing: 2) {
+        return HStack(spacing: 0) {
             Button {
                 withAnimation(reduce ? nil : .easeOut(duration: 0.22)) { zoom = Zoom() }
             } label: {
-                Text("Fit").frame(minWidth: 40, minHeight: 44).contentShape(Rectangle())
+                Text("Fit").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
             }
             .keyboardShortcut("0")
             .foregroundStyle(zoom.factor == 1 && !zoom.showingPixels ? p.ink : p.inkSecondary)
@@ -1019,14 +981,14 @@ struct Deck: View {
                     zoom.actual(session.point, port: port.primary(space), pixels: session.printSize.width, scale: scale)
                 }
             } label: {
-                Text("1:1").frame(minWidth: 40, minHeight: 44).contentShape(Rectangle())
+                Text("1:1").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
             }
             .keyboardShortcut("1")
             .foregroundStyle(zoom.showingPixels ? p.ink : p.inkSecondary).accessibilityLabel("Actual proof pixels")
             if port.split(true) != .none {
                 Button { session.detailVisible = space == .none } label: {
                     Image(systemName: "rectangle.split.2x1")
-                        .frame(width: 40, height: 44).contentShape(Rectangle())
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
                 }
                 .foregroundStyle(space == .none ? p.inkSecondary : p.coral)
                 .accessibilityLabel("Detail")
@@ -1036,96 +998,86 @@ struct Deck: View {
     }
 
     private func readout(_ p: OpticalPalette) -> some View {
-        let axis = session.axis
-        let values = session.live
-        let inline = !layout.compact
-        return Group {
-            if inline {
+        Group {
+            if !layout.compact {
                 HStack(spacing: 12) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Button { lab = true } label: {
-                            HStack(spacing: 6) {
-                                Text("Lab Tech")
-                                    .font(.system(size: 14, weight: .semibold))
-                                    .foregroundStyle(p.ink)
-                                if !session.edit.assisted {
-                                    Text("Off").font(.system(size: 10, design: .monospaced)).foregroundStyle(p.inkSecondary)
-                                }
-                            }
-                            .contentShape(Rectangle())
-                        }
-                        .accessibilityIdentifier("lab")
-                        .accessibilityValue(session.edit.assisted ? "On" : "Off")
-
-                        OpticalMeterSwitch(isOn: session.edit.assisted) {
-                            session.update { $0.assisted.toggle() }
-                        }
-                        .accessibilityLabel("Toggle Lab Tech")
-                        .accessibilityValue(session.edit.assisted ? "On" : "Off")
+                    VStack(alignment: .leading, spacing: 0) {
+                        labButton(p)
+                        meterSwitch
                     }
                     if !session.stageControls.isEmpty {
                         Button { lab = true } label: {
-                            OpticalLedger(items: [
-                                OpticalLedgerItem(label: "MANUAL", value: axis.label(values.offset(axis))),
-                                OpticalLedgerItem(label: "LAB", value: axis.label(values.contribution(axis, session.stock))),
-                                OpticalLedgerItem(label: "TOTAL", value: axis.label(values.total(axis, session.stock), unit: true), tint: p.coral),
-                            ])
+                            OpticalLedger(items: session.deckLedgerItems(p))
                         }
                     }
                 }
             } else {
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
-                        Button { lab = true } label: {
-                            HStack(spacing: 5) {
-                                Text("Lab Tech")
-                                    .font(.system(size: 13.5, weight: .semibold))
-                                    .foregroundStyle(p.ink)
-                                if !session.edit.assisted {
-                                    Text("Off").font(.caption2).foregroundStyle(p.inkSecondary)
-                                }
-                            }
-                            .frame(minHeight: 32).contentShape(Rectangle())
-                        }
-                        .accessibilityIdentifier("lab")
-                        .accessibilityValue(session.edit.assisted ? "On" : "Off")
+                let axis = session.axis
+                let values = session.live
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(spacing: 4) {
+                        labButton(p)
                         Spacer(minLength: 4)
-                        OpticalMeterSwitch(isOn: session.edit.assisted) {
-                            session.update { $0.assisted.toggle() }
-                        }
-                        .accessibilityLabel("Toggle Lab Tech")
-                        .accessibilityValue(session.edit.assisted ? "On" : "Off")
+                        meterSwitch
                     }
                     if !session.stageControls.isEmpty {
                         Button { lab = true } label: {
-                            HStack(spacing: 6) {
+                            HStack(spacing: 4) {
                                 compactFigure("MAN", axis.label(values.offset(axis)), p: p)
+                                OpticalHairline(vertical: true).frame(height: 24)
                                 compactFigure("LAB", axis.label(values.contribution(axis, session.stock)), p: p)
+                                OpticalHairline(vertical: true).frame(height: 24)
                                 compactFigure("TOT", axis.label(values.total(axis, session.stock)), total: true, p: p)
                             }
-                            .padding(.horizontal, 8).padding(.vertical, 5)
-                            .background(p.surface, in: RoundedRectangle(cornerRadius: 6))
-                            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(p.line, lineWidth: 0.7))
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
                         }
                     }
                 }
             }
         }
-        .padding(.leading, layout.compact ? 10 : 16)
+        .padding(.leading, layout.compact ? 12 : 16)
         .popover(isPresented: $lab) {
             LabPanel(session: session)
                 .environment(\.opticalLightTable, lightTable)
+                .preferredColorScheme(lightTable ? .light : .dark)
         }
     }
 
+    private func labButton(_ p: OpticalPalette) -> some View {
+        Button { lab = true } label: {
+            HStack(spacing: 4) {
+                Text("Lab Tech")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(p.ink)
+                if !session.edit.assisted {
+                    Text("Off").font(.system(size: 10, design: .monospaced)).foregroundStyle(p.inkSecondary)
+                }
+            }
+            .lineLimit(1).minimumScaleFactor(0.8)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .accessibilityIdentifier("lab")
+        .accessibilityLabel("Lab Tech")
+        .accessibilityValue(session.edit.assisted ? "On" : "Off")
+    }
+
+    private var meterSwitch: some View {
+        OpticalMeterSwitch(isOn: session.edit.assisted) {
+            session.update { $0.assisted.toggle() }
+        }
+        .accessibilityLabel("Toggle Lab Tech")
+    }
+
     private func compactFigure(_ title: String, _ value: String, total: Bool = false, p: OpticalPalette) -> some View {
-        VStack(alignment: .leading, spacing: 1.5) {
+        VStack(alignment: .leading, spacing: 4) {
             Text(title)
-                .font(.system(size: 7.5, weight: .medium, design: .monospaced))
-                .foregroundStyle(total ? p.coral : p.inkSecondary)
+                .font(.system(size: 9, weight: .medium, design: .monospaced))
+                .foregroundStyle(p.inkSecondary)
             Text(value)
-                .font(.system(size: 11, weight: total ? .semibold : .regular, design: .monospaced).monospacedDigit())
-                .foregroundStyle(p.ink)
+                .font(.system(size: 11, weight: .medium, design: .monospaced).monospacedDigit())
+                .foregroundStyle(total ? p.signal : p.ink)
                 .lineLimit(1).minimumScaleFactor(0.75)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
