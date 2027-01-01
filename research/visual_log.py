@@ -9,7 +9,7 @@ from pathlib import Path
 import shutil
 import tempfile
 
-from filmcomputer import catalog as stock_catalog, material, photo
+from filmcomputer import bayer_chroma_clean, catalog as stock_catalog, material, photo
 from filmcomputer.darkroom import Darkroom, Finish, PLAIN, Settings
 from filmcomputer.detail import native_crop
 from filmcomputer.types import FAMILIES, INSTANTS, NEGATIVES, RELEASED_SLIDES, SLIDES
@@ -215,7 +215,8 @@ def pinned(root, plan):
     options = dict(raw_exposure=source.get('raw_exposure', 'linear'),
                    auto_exposure=source.get('auto_exposure', True),
                    raw_profile_version=source.get('raw_profile_version', 1),
-                   bayer_chroma_clean_enabled=source.get('bayer_chroma_clean', False))
+                   raw_bradford=source.get("raw_bradford", False),
+                   raw_noise_version=bayer_chroma_clean.mode_from_info(source))
     preview, native = photo.load(root / 'anchor' / source['name'], edge=plan['edge'], with_native=True,
                                  expected=source['sha256'], anchor=source['anchor_ev'], **options)
     summary = preview.summary()
@@ -266,17 +267,18 @@ def record(root, label, note, *, experiment=False, isolate=False, grain_trial=No
                 probe_params['area_grain'] = False
             if stock_grain and Settings(**params).stock != 'neutral':
                 probe_params['stock_grain'] = True
-            probe_cfg = Settings(**probe_params)
+            probe_cfg = Settings(raw_noise_version=plan['source'].get('raw_noise_version', 1), **probe_params)
             if plan['source'].get('latitude') == 'raw' and (
-                    probe_cfg.use_highlight_recovery or probe_cfg.use_raw_chroma_clean != bool(plan['source'].get('bayer_chroma_clean'))):
-                pair_key = (probe_cfg.use_highlight_recovery, probe_cfg.use_raw_chroma_clean)
+                    probe_cfg.use_highlight_recovery or probe_cfg.raw_noise_mode != bayer_chroma_clean.mode_from_info(plan['source'])):
+                pair_key = (probe_cfg.use_highlight_recovery, probe_cfg.raw_noise_mode)
                 if pair_key not in raw_pairs:
                     src = plan['source']
                     opts = dict(raw_exposure=src.get('raw_exposure', 'linear'),
                                 auto_exposure=src.get('auto_exposure', True),
                                 raw_profile_version=src.get('raw_profile_version', 1),
                                 highlight_recovery=pair_key[0],
-                                bayer_chroma_clean_enabled=pair_key[1])
+                                raw_bradford=src.get("raw_bradford", False),
+                                raw_noise_version=pair_key[1])
                     hr_prev, hr_nat = photo.load(anchor / src['name'], edge=plan['edge'], with_native=True,
                                                  expected=src['sha256'], anchor=src['anchor_ev'], **opts)
                     raw_pairs[pair_key] = (Darkroom(hr_prev), hr_nat)

@@ -10,7 +10,7 @@ import tempfile
 import colour
 import numpy as np
 
-from filmcomputer import material, photo, spectra
+from filmcomputer import bayer_chroma_clean, material, photo, spectra
 from filmcomputer.darkroom import Darkroom, PLAIN, Recipe, Settings
 from filmcomputer.types import Controls, SLIDES
 from filmcomputer.versions import stock_revision
@@ -96,7 +96,8 @@ def scenes():
     src = plan['source']
     pinned = photo.load(visual_log.PRIVATE / 'anchor' / src['name'], edge=plan['edge'],
                         expected=src['sha256'], anchor=src['anchor_ev'],
-                        bayer_chroma_clean_enabled=src.get('bayer_chroma_clean', False))
+                        raw_bradford=src.get("raw_bradford", False),
+                        raw_noise_version=bayer_chroma_clean.mode_from_info(src))
     if not runs or visual_log.pixels(pinned) != plan['overview']:
         raise ValueError('Pinned baseline missing or decode changed')
     yield 'pin', 'Pinned photograph', pinned

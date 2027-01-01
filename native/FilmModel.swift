@@ -23,6 +23,16 @@ enum UnderReviewCategory: String, CaseIterable, Identifiable {
     }
 }
 
+// The old all-profile switch without a version means chroma-only cleanup.
+// A missing switch can still opt into v1 through an older negative revision.
+enum RAWNoise {
+    static let currentVersion = 2
+
+    static func mode(enabled: Bool?, version: Int?, legacy: Bool) -> Int {
+        enabled == true ? (version ?? 1) : (legacy ? 1 : 0)
+    }
+}
+
 enum RAWExposure: String, Codable, CaseIterable {
     case camera, linear
     static let currentProfileVersion = 2

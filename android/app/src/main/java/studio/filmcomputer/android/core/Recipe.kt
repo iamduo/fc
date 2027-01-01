@@ -110,7 +110,10 @@ object RecipeCodec {
                 put("raw_exposure", edit.rawExposure.wire)
                 put("raw_profile_version", edit.rawProfileVersion)
                 if (edit.rawBradford) put("raw_bradford", true)
-                if (edit.rawChromaClean) put("raw_chroma_clean", true)
+                if (edit.rawChromaClean) {
+                    put("raw_chroma_clean", true)
+                    if (edit.rawNoiseVersion > 1) put("raw_noise_version", edit.rawNoiseVersion)
+                }
                 val ls = edit.lensShading.coerceIn(0.0, 1.0)
                 if (ls > 1e-4) put("lens_shading", kotlin.math.round(ls * 1000.0) / 1000.0)
             }
@@ -278,6 +281,13 @@ object RecipeCodec {
         val asymmetricDir = s.optBoolean("asymmetric_dir", false)
         val twoPopGrain = s.optBoolean("two_pop_grain", false)
         val bayerChromaClean = s.optBoolean("bayer_chroma_clean", false)
+        val noiseVersion = if (s.has("raw_noise_version")) {
+            val value = s.get("raw_noise_version")
+            require(value is Number && (value.toDouble() == 1.0 || value.toDouble() == CURRENT_RAW_NOISE_VERSION.toDouble())) {
+                "Unsupported RAW noise reduction version."
+            }
+            value.toInt()
+        } else 1
         val rawBradford = isRaw && s.optBoolean("raw_bradford", false)
         val lensShading = if (isRaw && s.has("lens_shading") && !s.isNull("lens_shading")) {
             val v = s.getDouble("lens_shading")
@@ -391,6 +401,7 @@ object RecipeCodec {
             rawProfileVersion = rawProfileVersion,
             rawBradford = rawBradford,
             rawChromaClean = isRaw && s.optBoolean("raw_chroma_clean", false),
+            rawNoiseVersion = noiseVersion,
             lensShading = lensShading,
             recipeAnchor = null,
             paper = stock.overridePaper(paper, catalog),

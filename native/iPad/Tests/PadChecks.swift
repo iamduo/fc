@@ -770,12 +770,12 @@ import XCTest
         let version = try XCTUnwrap(Catalog.shared.stocks.first { $0.id == "ektachrome100" }?.variants?.first)
         let variant = try XCTUnwrap(pad_variant_open(Catalog.folder.appendingPathComponent(version.id + ".fcv").path))
         defer { pad_variant_close(variant) }
-        let rgb = try Raster.read(file, anchor: 0.5)
+        let rgb = try Raster.read(file, anchor: 0.5, rawNoiseMode: RAWNoise.currentVersion)
         let w = Int32(rgb.w), h = Int32(rgb.h)
         let controls = [0.1, 0, 0, 0, 1.1, 1, 1, 36, 1]
         let token = pad_zoom_begin(0)
         try Raster.withZoomRaw(file, width: rgb.w, height: rgb.h, anchor: rgb.anchor,
-                               daylightGate: false, cancelToken: token) { source, wb in
+                               daylightGate: false, rawNoiseMode: RAWNoise.currentVersion, cancelToken: token) { source, wb in
             XCTAssertEqual(wb, rgb.sceneWB)
             // Reuse one unpack across odd origins, real image edges and
             // single-pixel reads. The Bayer and fallback paths must agree.
@@ -992,8 +992,18 @@ import XCTest
     func testRAWChromaCleanupAcrossProfilesAndRecipes() throws {
         let frame = try x2dFrame()
         let session = Session(frame, savedData: nil)
-        XCTAssertTrue(session.baseline.edit.useRawChromaClean)
+        XCTAssertEqual(session.baseline.edit.rawNoiseMode, 2)
         let encoder = JSONEncoder()
+        var older = frame
+        older.initialRawNoiseVersion = nil
+        let reopened = try JSONDecoder().decode(Frame.self, from: encoder.encode(older))
+        XCTAssertEqual(Session(reopened, savedData: nil).edit.rawNoiseMode, 1)
+        XCTAssertEqual(Edit.fresh(for: reopened).rawNoiseMode, 2)
+        var priorEdit = Edit.fresh(for: frame)
+        priorEdit.rawNoiseVersion = nil
+        let savedSession = Session(frame, savedData: try encoder.encode(priorEdit))
+        XCTAssertEqual(savedSession.edit.rawNoiseMode, 1)
+        XCTAssertEqual(savedSession.baseline.edit.rawNoiseMode, 1)
         for index in frame.stocks.indices {
             var fresh = Edit.fresh(for: frame)
             fresh.selectStock(index)
@@ -1007,19 +1017,31 @@ import XCTest
                 edits.append(variant)
             }
             for edit in edits {
-                XCTAssertTrue(MeterKey(frame, edit).bayerChromaClean, stock.id)
+                XCTAssertEqual(MeterKey(frame, edit).rawNoiseMode, 2, stock.id)
                 let recipe = Recipe(frame, edit: edit, decision: Decision())
                 XCTAssertEqual(recipe.settings.raw_chroma_clean, true, stock.id)
                 let decoded = try JSONDecoder().decode(Recipe.self, from: encoder.encode(recipe))
-                XCTAssertTrue(try decoded.replay(on: frame).useRawChromaClean, stock.id)
+                XCTAssertEqual(recipe.settings.raw_noise_version, 2, stock.id)
+                XCTAssertEqual(try decoded.replay(on: frame).rawNoiseMode, 2, stock.id)
+
+                var chroma = edit
+                chroma.rawNoiseVersion = nil
+                let v1 = Recipe(frame, edit: chroma, decision: Decision())
+                XCTAssertNil(v1.settings.raw_noise_version)
+                XCTAssertEqual(v1.renderer_sha256, recipe.renderer_sha256)
+                XCTAssertEqual(v1.stock_revision, recipe.stock_revision)
+                XCTAssertEqual(try v1.replay(on: frame).rawNoiseMode, 1, stock.id)
+                XCTAssertNotEqual(MeterKey(frame, chroma), MeterKey(frame, edit))
+                XCTAssertNotEqual(PrintKey(frame, chroma, .proof), PrintKey(frame, edit, .proof))
 
                 // Many older iPad slides carry an inactive bayerChromaClean = true.
-                var prior = edit
+                var prior = chroma
                 prior.rawChromaClean = nil
                 let saved = try JSONDecoder().decode(Edit.self, from: encoder.encode(prior))
                 XCTAssertEqual(saved.useRawChromaClean, saved.useBayerChromaClean, stock.id)
                 let old = Recipe(frame, edit: saved, decision: Decision())
                 XCTAssertNil(old.settings.raw_chroma_clean)
+                XCTAssertNil(old.settings.raw_noise_version)
                 XCTAssertEqual(old.stock_revision, recipe.stock_revision)
                 XCTAssertEqual(old.renderer_sha256, recipe.renderer_sha256)
                 XCTAssertEqual(try old.replay(on: frame).useRawChromaClean, saved.useBayerChromaClean, stock.id)
@@ -1031,7 +1053,8 @@ import XCTest
         }
         let sdr = Frame(id: "sdr", name: "SDR", file: "source.jpg", width: 120, height: 90, anchor: 0, example: false)
         let photo = Edit.fresh(for: sdr)
-        XCTAssertFalse(MeterKey(sdr, photo).bayerChromaClean)
+        XCTAssertEqual(MeterKey(sdr, photo).rawNoiseMode, 0)
+        XCTAssertNil(Recipe(sdr, edit: photo, decision: Decision()).settings.raw_noise_version)
         XCTAssertNil(Recipe(sdr, edit: photo, decision: Decision()).settings.raw_chroma_clean)
     }
 
@@ -1277,7 +1300,9 @@ import XCTest
         XCTAssertEqual(frame.cameraExposureEV, CameraExposure.baseline(frame.url))
         XCTAssertEqual(frame.anchor, frame.cameraExposureEV)
         XCTAssertTrue(frame.raw)
-        let proof = try await room.develop(frame, Edit(assisted: false))
+        let cameraEdit = Edit.fresh(for: frame)
+        XCTAssertEqual(cameraEdit.rawNoiseMode, 2)
+        let proof = try await room.develop(frame, cameraEdit)
         XCTAssertEqual(max(proof.width, proof.height), min(1440, max(frame.width, frame.height)))
         XCTAssertTrue(try Frame.load().contains {
             $0.id == frame.id && $0.width == frame.width && $0.height == frame.height &&
@@ -1297,6 +1322,8 @@ import XCTest
             fresh.twoPopGrain = automatic.twoPopGrain
             fresh.bayerChromaClean = automatic.bayerChromaClean
             fresh.rawChromaClean = automatic.rawChromaClean
+            fresh.rawNoiseVersion = automatic.rawNoiseVersion
+            fresh.rawBradford = automatic.rawBradford
             let (anchor, _) = try await room.workingMeta(frame, fresh)
             XCTAssertEqual(anchor, try XCTUnwrap(automatic.inputAnchor(frame)), accuracy: 1e-7)
             let metered = try await room.develop(frame, fresh)
@@ -1304,7 +1331,7 @@ import XCTest
             XCTAssertLessThan(meanAbsDiff(metered, replay), 3)
             if abs(anchor - frame.cameraExposureEV) > 0.01 { XCTAssertGreaterThan(meanAbsDiff(metered, proof), 1) }
             await room.discard()
-            let reopened = try await room.develop(frame, Edit(assisted: false))
+            let reopened = try await room.develop(frame, cameraEdit)
             XCTAssertLessThan(meanAbsDiff(reopened, proof), 1)
         }
         let metadata = folder.appendingPathComponent("framing.json")

@@ -2,7 +2,7 @@
 #include "libraw/libraw.h"
 #include "../../../filmcomputer/Highlight15D.hpp"
 #include "../../../filmcomputer/PartialHighlight.hpp"
-#include "../../../filmcomputer/BayerChromaClean.hpp"
+#include "../../../filmcomputer/RawDenoise.hpp"
 #include "../../../filmcomputer/RawColor.hpp"
 #include <atomic>
 #include <cmath>
@@ -574,9 +574,9 @@ static void extractBlackWhite(LibRaw &raw, float black[4], float white[4], float
     }
 }
 
-// Variance-calibrated chroma-only pre-film Bayer shadow cleanup (mirrors bayer_chroma_clean.py).
-// Runs in-place on rawdata.raw_image right after unpack(), before PartialHighlight and dcraw_process.
-static void applyBayerChromaClean(LibRaw &raw, bool daylightGate) {
+// One sensor pass shared by previews, 1:1 tiles and exports. Keep the v1
+// interpretation of the RAW buffer and the original chroma filter for replay.
+static void applyRawNoiseReduction(LibRaw &raw, bool daylightGate, int version, uint64_t cancelToken) {
     const auto &rd = raw.imgdata.rawdata;
     if (!rd.raw_image || raw.imgdata.idata.colors != 3) return;
     const unsigned filters = raw.imgdata.idata.filters;
@@ -586,11 +586,21 @@ static void applyBayerChromaClean(LibRaw &raw, bool daylightGate) {
         rs.raw_width < rs.left_margin + rs.width ||
         rs.raw_height < rs.top_margin + rs.height) return;
 
-    uint16_t *visible = rd.raw_image + size_t(rs.top_margin) * rs.raw_width + rs.left_margin;
     fc::bayer::CleanSpec spec{};
     spec.rawW = rs.width;
     spec.rawH = rs.height;
     spec.rawStride = rs.raw_width;
+    if (version == 2) {
+        if (rs.raw_pitch) {
+            if (rs.raw_pitch % sizeof(uint16_t) || rs.raw_pitch / sizeof(uint16_t) < rs.raw_width) return;
+            spec.rawStride = int(rs.raw_pitch / sizeof(uint16_t));
+        }
+        // A longer periodic CFA may still have a Bayer-looking first cell.
+        for (int r = 2; r < 8; ++r)
+            for (int c = 0; c < 2; ++c)
+                if (raw.COLOR(r, c) != raw.COLOR(r % 2, c)) return;
+    }
+    uint16_t *visible = rd.raw_image + size_t(rs.top_margin) * spec.rawStride + rs.left_margin;
     for (int r = 0; r < 2; ++r) {
         for (int c = 0; c < 2; ++c) {
             spec.pattern[r * 2 + c] = uint8_t(raw.COLOR(r, c) & 3);
@@ -603,7 +613,12 @@ static void applyBayerChromaClean(LibRaw &raw, bool daylightGate) {
         spec.wb[i] = daylightGate ? col.pre_mul[i]
                                   : (col.cam_mul[0] > 1e-5f ? col.cam_mul[i] : col.pre_mul[i]);
     }
-    fc::bayer::cleanChromaInplace(visible, spec);
+    if (version == 2) {
+        fc::denoise::process(visible, spec, [&] { return pad_zoom_is_cancelled(cancelToken); },
+                             [](int count, auto run) { parallelInput(count, 1, run); });
+    } else {
+        fc::bayer::cleanChromaInplace(visible, spec);
+    }
 }
 
 // Build the deterministic partial-clipping map from an unpacked LibRaw decoder.
@@ -732,6 +747,7 @@ static int decodeRaw(const char *path, int previewEdge, int oneLight,
                      PadZoomRaw **zoom = nullptr, const double *coefficients = nullptr, int curveCount = 0,
                      const char *highlightPack = nullptr, int highlightRecovery = 0, int bayerChromaClean = 0,
                      int rawBradford = 0, float lensShading = 0.0f) {
+    if (bayerChromaClean < 0 || bayerChromaClean > 2) return LIBRAW_DATA_ERROR;
     CameraCurve curve;
     if (curveCount) {
         if (curveCount != 2 || !coefficients || *anchor != 0) return LIBRAW_DATA_ERROR;
@@ -808,7 +824,7 @@ static int decodeRaw(const char *path, int previewEdge, int oneLight,
 
         // Both highlight paths must see the same mosaic as demosaicing.
         if (bayerChromaClean) {
-            applyBayerChromaClean(*raw, oneLight != 0);
+            applyRawNoiseReduction(*raw, oneLight != 0, bayerChromaClean, cancelToken);
             if (pad_zoom_is_cancelled(cancelToken)) return PAD_RAW_CANCELLED;
         }
         shared_ptr<fc15d::RecoveryMap> recovery;

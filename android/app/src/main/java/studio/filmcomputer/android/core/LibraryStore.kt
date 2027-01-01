@@ -43,6 +43,7 @@ class LibraryStore internal constructor(filesDir: File) {
                     // Earlier imports used the meter even before the first edit was saved.
                     defaultAutoExposure = o.optBoolean("defaultAutoExposure", true),
                     defaultRawChromaClean = o.optBoolean("defaultRawChromaClean", false),
+                    defaultRawNoiseVersion = o.optInt("defaultRawNoiseVersion", 1),
                     createdMs = o.optLong("createdMs", dir.lastModified()),
                     initialCrop = o.optJSONArray("initialCrop")?.let { a -> List(a.length()) { a.getDouble(it) } },
                     sourceUri = o.optString("sourceUri", "").ifBlank { null },
@@ -68,7 +69,10 @@ class LibraryStore internal constructor(filesDir: File) {
             put("height", frame.height)
             put("anchor", frame.anchor)
             put("defaultAutoExposure", frame.defaultAutoExposure)
-            if (frame.defaultRawChromaClean) put("defaultRawChromaClean", true)
+            if (frame.defaultRawChromaClean) {
+                put("defaultRawChromaClean", true)
+                if (frame.defaultRawNoiseVersion > 1) put("defaultRawNoiseVersion", frame.defaultRawNoiseVersion)
+            }
             put("createdMs", frame.createdMs)
             frame.initialCrop?.let { put("initialCrop", JSONArray(it)) }
             frame.sourceUri?.let { put("sourceUri", it) }
@@ -188,6 +192,7 @@ class LibraryStore internal constructor(filesDir: File) {
             } else RAWExposure.CURRENT_PROFILE_VERSION,
             rawBradford = o.optBoolean("rawBradford", true),
             rawChromaClean = o.optBoolean("rawChromaClean", false),
+            rawNoiseVersion = o.optInt("rawNoiseVersion", 1),
             lensShading = o.optDouble("lensShading", 0.0).takeIf { it.isFinite() }?.coerceIn(0.0, 1.0) ?: 0.0,
             recipeAnchor = o.optDouble("recipeAnchor").takeIf { it in -8.0..8.0 },
             paper = if (!o.has("paper") || o.isNull("paper")) null else o.getString("paper"),
@@ -260,7 +265,10 @@ class LibraryStore internal constructor(filesDir: File) {
         put("rawExposure", edit.rawExposure.wire)
         put("rawProfileVersion", edit.rawProfileVersion)
         put("rawBradford", edit.rawBradford)
-        if (edit.rawChromaClean) put("rawChromaClean", true)
+        if (edit.rawChromaClean) {
+            put("rawChromaClean", true)
+            if (edit.rawNoiseVersion > 1) put("rawNoiseVersion", edit.rawNoiseVersion)
+        }
         if (edit.lensShading > 1e-4) put("lensShading", kotlin.math.round(edit.lensShading * 1000.0) / 1000.0)
         edit.recipeAnchor?.let { put("recipeAnchor", it) }
         edit.paper?.let { put("paper", it) }

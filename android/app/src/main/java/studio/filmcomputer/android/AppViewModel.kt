@@ -21,6 +21,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import studio.filmcomputer.android.core.CURRENT_RAW_NOISE_VERSION
 import studio.filmcomputer.android.core.CameraAspect
 import studio.filmcomputer.android.core.CameraShotFilename
 import studio.filmcomputer.android.core.CaptureCombo
@@ -291,8 +292,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val anchorChanged = if (updated.autoExposure) {
             old.daylightGate(engine.catalog) != updated.daylightGate(engine.catalog) ||
                 old.rawBradford != updated.rawBradford ||
-                old.useRawChromaClean(engine.catalog.stocks.getOrNull(old.index)) !=
-                    updated.useRawChromaClean(engine.catalog.stocks.getOrNull(updated.index)) ||
+                old.rawNoiseMode(engine.catalog.stocks.getOrNull(old.index)) !=
+                    updated.rawNoiseMode(engine.catalog.stocks.getOrNull(updated.index)) ||
                 kotlin.math.abs(old.lensShading - updated.lensShading) > 1e-4
         } else {
             old.rawExposure != updated.rawExposure ||
@@ -1455,7 +1456,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 val aspectTag = "${shotAspect.w}x${shotAspect.h}"
                 val stem = "FC_${ts}_${aspectTag}_${stock.id}"
                 // A new shot gets the current input default even with a saved camera rig.
-                val captureEdit = shotEdit.copy(rawChromaClean = isRaw, rawBradford = isRaw && shotEdit.rawBradford)
+                val captureEdit = shotEdit.copy(
+                    rawChromaClean = isRaw,
+                    rawNoiseVersion = if (isRaw) CURRENT_RAW_NOISE_VERSION else 1,
+                    rawBradford = isRaw && shotEdit.rawBradford,
+                )
 
                 if (!shotCombo.keepRaw) {
                     // HEIC-only mode: develop spectral print from the temporary capture, save print only, discard temp RAW.

@@ -30,7 +30,7 @@ struct MeterKey: Hashable {
     let wideTIFF: Bool
     let oneLight: Bool
     let highlightRecovery: Bool
-    let bayerChromaClean: Bool
+    let rawNoiseMode: Int
     let asymmetricDir: Bool
     let devProcess: DevProcessMode?
     let sceneLight: SceneLightPrior?
@@ -54,7 +54,7 @@ struct MeterKey: Hashable {
         wideTIFF = edit.wideTIFF == true
         oneLight = frame.raw && edit.oneLight == true
         highlightRecovery = frame.raw && edit.useHighlightRecovery
-        bayerChromaClean = frame.raw && edit.useRawChromaClean
+        rawNoiseMode = frame.raw ? edit.rawNoiseMode : 0
         asymmetricDir = edit.useAsymmetricDir
         devProcess = edit.activeDevProcess
         sceneLight = edit.activeSceneLight
@@ -92,7 +92,7 @@ private struct WorkingKey: Hashable {
     let wideTIFF: Bool
     let oneLight: Bool
     let highlightRecovery: Bool
-    let bayerChromaClean: Bool
+    let rawNoiseMode: Int
     let rawBradford: Bool
     let lensShadingMilli: Int
     let anchor: Double?
@@ -111,9 +111,10 @@ private struct WorkingKey: Hashable {
         // negative or Vision boxes when a camera curve is active.
         let profile = cameraCurve == nil ? "" : "-p\(RAWExposure.currentProfileVersion)"
         let hl = highlightVariant.map { "-h-\($0)" } ?? ""
+        let noise = rawNoiseMode == 0 ? "" : (rawNoiseMode == 1 ? "-bcc" : "-nr\(rawNoiseMode)")
         let br = rawBradford ? "-br" : ""
         let ls = lensShadingMilli > 0 ? "-ls\(lensShadingMilli)" : ""
-        return "\(id)-\(wideTIFF ? "w" : "s")\(oneLight ? "-o" : "")\(highlightRecovery ? "-hr" : "")\(bayerChromaClean ? "-bcc" : "")" + br + ls + suffix + profile + hl
+        return "\(id)-\(wideTIFF ? "w" : "s")\(oneLight ? "-o" : "")\(highlightRecovery ? "-hr" : "")" + noise + br + ls + suffix + profile + hl
     }
 }
 
@@ -736,7 +737,7 @@ private actor NativePrinter {
                                   daylightGate: wkey.oneLight, cameraCurve: wkey.cameraCurve,
                                   highlightPack: wkey.highlightPackPath,
                                   highlightRecovery: wkey.highlightRecovery,
-                                  bayerChromaClean: wkey.bayerChromaClean,
+                                  rawNoiseMode: wkey.rawNoiseMode,
                                   rawBradford: wkey.rawBradford,
                                   lensShading: Double(wkey.lensShadingMilli) / 1000.0)
         guard rgb.w == frame.width, rgb.h == frame.height else {
@@ -765,7 +766,7 @@ private actor NativePrinter {
                                         daylightGate: wkey.oneLight, cameraCurve: wkey.cameraCurve,
                                         highlightPack: wkey.highlightPackPath,
                                         highlightRecovery: wkey.highlightRecovery,
-                                        bayerChromaClean: wkey.bayerChromaClean,
+                                        rawNoiseMode: wkey.rawNoiseMode,
                                         rawBradford: wkey.rawBradford,
                                         lensShading: Double(wkey.lensShadingMilli) / 1000.0),
               rgb.w == frame.width, rgb.h == frame.height else { return }
@@ -933,7 +934,7 @@ private actor NativePrinter {
                                               anchor: zoomAnchor, daylightGate: wkey.oneLight, cameraCurve: wkey.cameraCurve,
                                               highlightPack: wkey.highlightPackPath,
                                               highlightRecovery: wkey.highlightRecovery,
-                                              bayerChromaClean: wkey.bayerChromaClean,
+                                              rawNoiseMode: wkey.rawNoiseMode,
                                               rawBradford: wkey.rawBradford,
                                               lensShading: Double(wkey.lensShadingMilli) / 1000.0,
                                               cancelToken: cancelToken) { source, wb in
@@ -1149,7 +1150,7 @@ actor Darkroom {
         return WorkingKey(id: frame.id, wideTIFF: isTIFF && edit.wideTIFF == true,
                           oneLight: frame.raw && edit.daylightGate,
                           highlightRecovery: frame.raw && edit.useHighlightRecovery,
-                          bayerChromaClean: frame.raw && edit.useRawChromaClean,
+                          rawNoiseMode: frame.raw ? edit.rawNoiseMode : 0,
                           rawBradford: frame.raw && edit.useRawBradford,
                           lensShadingMilli: frame.raw ? Int((edit.lensShadingStrength * 1000).rounded()) : 0,
                           anchor: edit.inputAnchor(frame),
@@ -1187,7 +1188,7 @@ actor Darkroom {
                                        wideTIFF: key.wideTIFF, daylightGate: key.oneLight, cameraCurve: key.cameraCurve,
                                        highlightPack: key.highlightPackPath,
                                        highlightRecovery: key.highlightRecovery,
-                                       bayerChromaClean: key.bayerChromaClean,
+                                       rawNoiseMode: key.rawNoiseMode,
                                        rawBradford: key.rawBradford,
                                        lensShading: Double(key.lensShadingMilli) / 1000.0)
         return (key, cache(frame, original, key: key))
@@ -1219,12 +1220,13 @@ actor Darkroom {
         let freshImport = Edit.fresh(raw: isRaw)
         let original = try Raster.read(target, anchor: profile.anchor, previewEdge: previewEdge, cameraCurve: profile.curve,
                                        highlightRecovery: isRaw && freshImport.useHighlightRecovery,
-                                       bayerChromaClean: isRaw && freshImport.useRawChromaClean,
+                                       rawNoiseMode: isRaw ? freshImport.rawNoiseMode : 0,
                                        rawBradford: isRaw && freshImport.useRawBradford)
         let crop = isRaw ? Framing.cameraCrop(cameraMetadata(target)) : nil
         let frame = Frame(id: id, name: name ?? url.deletingPathExtension().lastPathComponent, file: file,
                           width: original.nativeWidth, height: original.nativeHeight, anchor: original.anchor,
-                          example: false, initialCrop: crop, cameraEV: isRaw ? profile.legacyEV : nil,
+                          example: false, initialCrop: crop, initialRawNoiseVersion: freshImport.rawNoiseVersion,
+                          cameraEV: isRaw ? profile.legacyEV : nil,
                           cameraCurve: profile.curve)
         try JSONEncoder().encode(frame).write(to: staging.appendingPathComponent("frame.json"), options: .atomic)
         try fm.moveItem(at: staging, to: folder)

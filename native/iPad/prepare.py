@@ -352,6 +352,7 @@ def main():
                                  width=src.info["native_width"], height=src.info["native_height"],
                                  anchor=src.anchor, cameraEV=baseline(path, version=1),
                                  cameraCurve=CURVE if src.info.get("camera_curve") else None,
+                                 initialRawNoiseVersion=src.info.get("raw_noise_version"),
                                  defaultAutoExposure=False))
         compatible = [k for k,v in stock_lab.LAB_REPLAY.items() if v == stock_lab.implementation()]
         paper_models = {pcode: papers.fingerprint(pcode) for pcode in papers.CODES}

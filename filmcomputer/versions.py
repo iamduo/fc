@@ -17,10 +17,11 @@ def stock_revision(stock, renderer):
     return f'{stock}-unregistered-{renderer[:12]}'
 
 
-# Stock Lab fingerprints include detail.py. Older transforms still use the
-# same crop renderer, with the new slide observer disabled by default.
-_CURRENT_LAB = '62fbe322955e07dadf0127cb8189bd6ca37dd52fee67879c90ad22ca19b1947e'
+# Stock Lab fingerprints include detail.py. Adding the separate Natural
+# branch left earlier virtual stocks and their crop renderer unchanged.
+_CURRENT_LAB = 'cc4021dbbba1b181d11f6e354efaa60dd35eca426e253edf589ca1cb149b55d1'
 LAB_REPLAY = {
+    '62fbe322955e07dadf0127cb8189bd6ca37dd52fee67879c90ad22ca19b1947e': _CURRENT_LAB,
     'f0c51992a335499af9762d82a5d3044daaeaa503ca0a3d6b7bcf38cb4432f7ac': _CURRENT_LAB,
     'a087794629ee1eb3874650b746fa981170136bf45095088d7ed011358d1cefd6': _CURRENT_LAB,
     'ff8bab182d72821d5d560302a273ff9a3f24dfea5a34a5e38670a7376beb3c69': _CURRENT_LAB,

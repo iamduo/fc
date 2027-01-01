@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 495" width="1160" height="495" role="img" aria-label="Camera Exposure Curves, Chroma-Only Shadow Cleanup &amp; Partial Highlight &gt; 1.0">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 495" width="1160" height="495" role="img" aria-label="Camera Exposure Curves, Adaptive Bayer Noise Reduction &amp; Partial Highlight &gt; 1.0">
 <defs>
   <linearGradient id="specBar" x1="0" y1="0" x2="1" y2="0">
     <stop offset="0%" stop-color="#6C4CFF"/>
@@ -33,7 +33,7 @@
   <path d="M25 24L27 20" stroke="#EB5E45" stroke-width="2.7" stroke-linecap="round"/>
 </g>
 <text x="62" y="29" fill="#E2A13B" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" font-weight="600" letter-spacing="1.4">FIG 03 · STAGES 1–2 · PRE-FILM RAW FIDELITY</text>
-<text x="62" y="51" fill="#F3F2EE" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="17" font-weight="600" letter-spacing="-0.3">Camera Exposure Curves, Chroma-Only Shadow Cleanup &amp; Partial Highlight &gt; 1.0</text>
+<text x="62" y="51" fill="#F3F2EE" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="17" font-weight="600" letter-spacing="-0.3">Camera Exposure Curves, Adaptive Bayer Noise Reduction &amp; Partial Highlight &gt; 1.0</text>
 <text x="1136" y="41" text-anchor="end" fill="#9A9AA2" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5">ACTIVE ON ALL 25 COLOR NEGATIVES</text>
 <rect x="24" y="86" width="358" height="336" rx="8" fill="#141418" stroke="#23232A"/>
 <text x="38" y="106" fill="#9A9AA2" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="600" letter-spacing="1.1">STAGE 1 · CAMERA EXPOSURE</text>
@@ -70,8 +70,8 @@
 <text x="76" y="334" fill="#9A9AA2" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9">Linear RAW = 0.0 EV (never forced default)</text>
 <rect x="400" y="86" width="358" height="336" rx="8" fill="#141418" stroke="#23232A"/>
 <text x="414" y="106" fill="#9A9AA2" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="600" letter-spacing="1.1">STAGE 2A · BAYER CLEANUP</text>
-<text x="744" y="106" text-anchor="end" fill="#E2A13B" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="600">bayer-chroma-clean-v1</text>
-<text x="414" y="125" fill="#F3F2EE" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="13.5" font-weight="600">Haar Wavelet Chroma-Only Shrinkage</text>
+<text x="744" y="106" text-anchor="end" fill="#E2A13B" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="600">RAW v2</text>
+<text x="414" y="125" fill="#F3F2EE" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="13.5" font-weight="600">Adaptive Noise Reduction · All Profiles</text>
 <rect x="414" y="142" width="330" height="92" rx="6" fill="#070709" stroke="#23232A"/>
 <rect x="428" y="158" width="20" height="20" rx="3" fill="#141418" stroke="#FF8660" stroke-width="1.2"/>
 <text x="438" y="172" text-anchor="middle" fill="#FF8660" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="10" font-weight="700">R</text>
@@ -84,19 +84,19 @@
 <text x="449" y="214" text-anchor="middle" fill="#60606A" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="8.5">16-BIT RAW</text>
 <line x1="478" y1="180" x2="504" y2="180" stroke="#9A9AA2" stroke-width="1.3" marker-end="url(#arr)"/>
 <rect x="510" y="152" width="222" height="28" rx="5" fill="#141418" stroke="#74E7BF"/>
-<text x="520" y="170" fill="#74E7BF" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="600">Luma L = (R+2G+B)/4 → 100% UNTOUCHED</text>
+<text x="520" y="170" fill="#74E7BF" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="600">Brightness → Protect edges and detail</text>
 <rect x="510" y="188" width="222" height="34" rx="5" fill="#141418" stroke="#E2A13B"/>
-<text x="520" y="203" fill="#E2A13B" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="600">Chroma (R−G, B−G) → Haar Shrinkage</text>
-<text x="520" y="216" fill="#9A9AA2" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="8.5">Auto noise var · ≥97% sat = bit-identical</text>
-<text x="414" y="256" fill="#9A9AA2" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" letter-spacing="0.8">MEASURED 102 MP HASSELBLAD X2D BENCHMARK</text>
-<text x="414" y="282" fill="#F3F2EE" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="11.5">ISO 64 Edge Retention</text>
-<text x="744" y="282" text-anchor="end" fill="#74E7BF" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" font-weight="600">99.17%</text>
+<text x="520" y="203" fill="#E2A13B" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="600">Color → Align Bayer positions</text>
+<text x="520" y="216" fill="#9A9AA2" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="8.5">Measure noise before adding film grain</text>
+<text x="414" y="256" fill="#9A9AA2" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" letter-spacing="0.8">SYNTHETIC FLAT FIELD · NOISE REMAINING</text>
+<text x="414" y="282" fill="#F3F2EE" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="11.5">Low input noise (σ = 6)</text>
+<text x="744" y="282" text-anchor="end" fill="#74E7BF" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" font-weight="600">100% RMS</text>
 <rect x="414" y="289" width="330" height="10" rx="5" fill="#070709" stroke="#23232A"/>
-<rect x="414" y="289" width="327.3" height="10" rx="5" fill="#74E7BF" opacity="0.88"/>
-<text x="414" y="328" fill="#F3F2EE" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="11.5">ISO 3200 Shadow Chroma Left</text>
-<text x="744" y="328" text-anchor="end" fill="#E2A13B" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" font-weight="600">−79.2% RMS</text>
+<rect x="414" y="289" width="330" height="10" rx="5" fill="#74E7BF" opacity="0.88"/>
+<text x="414" y="328" fill="#F3F2EE" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="11.5">High input noise (σ = 420)</text>
+<text x="744" y="328" text-anchor="end" fill="#E2A13B" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" font-weight="600">38.5% RMS</text>
 <rect x="414" y="335" width="330" height="10" rx="5" fill="#070709" stroke="#23232A"/>
-<rect x="414" y="335" width="68.6" height="10" rx="5" fill="#E2A13B" opacity="0.88"/>
+<rect x="414" y="335" width="127" height="10" rx="5" fill="#E2A13B" opacity="0.88"/>
 <text x="414" y="374" fill="#F3F2EE" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="11.5">Highlight Lock (≥ 97% Sat)</text>
 <text x="744" y="374" text-anchor="end" fill="#5EBDFF" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" font-weight="600">0.00 DIFF</text>
 <rect x="414" y="381" width="330" height="10" rx="5" fill="#070709" stroke="#23232A"/>

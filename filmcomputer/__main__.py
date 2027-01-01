@@ -5,7 +5,7 @@ from pathlib import Path
 from .types import Controls,FAMILIES,NEGATIVES,SLIDES,INSTANTS,FIELDS,INTENTS
 from .photo import load,RAWS
 from . import bw_stocks, display_output, enlarger_burn, optical_lab, scan as scan_mod, slide_view
-from .darkroom import Darkroom,Settings,Recipe,export,Finish,PLAIN,matching_renderer
+from .darkroom import Darkroom,Settings,Recipe,export,Finish,PLAIN,matching_renderer,RAW_NOISE_VERSION
 
 def main():
     parser=ArgumentParser(prog='film',description=__doc__)
@@ -83,7 +83,9 @@ def main():
     parser.add_argument('--no-two-pop-grain',dest='two_pop_grain',action='store_false',default=True,
                         help='Disable two-population density-varying grain on color negatives (uses single-scale area grain)')
     parser.add_argument('--no-bayer-chroma-clean',dest='bayer_chroma_clean',action='store_false',default=True,
-                        help='Disable pre-film chroma-only Bayer shadow cleanup on RAW inputs')
+                        help='Disable pre-film Bayer noise reduction on RAW inputs')
+    parser.add_argument('--raw-noise-version',type=int,choices=(1,2),default=RAW_NOISE_VERSION,
+                        help='RAW noise reduction. 1 replays chroma only, 2 adapts color and luminance to measured noise')
     parser.add_argument('--legacy-negative',action='store_true',
                         help='Use the prior standard negative release. Add --no-bayer-chroma-clean for the prior RAW input too.')
     parser.add_argument('--lock',action='append',choices=FIELDS,default=[])
@@ -147,7 +149,7 @@ def main():
                        one_light=recipe.settings.one_light,daylight_gate=recipe.settings.one_light or recipe.scene_wb is not None,
                        highlight_variant=recipe.settings.highlight_variant,
                        highlight_recovery=recipe.settings.use_highlight_recovery,
-                       bayer_chroma_clean_enabled=recipe.settings.use_raw_chroma_clean,
+                       raw_noise_version=recipe.settings.raw_noise_mode,
                        raw_bradford=recipe.settings.raw_bradford,
                        lens_shading_strength=recipe.settings.lens_shading)
             jobs=[(args.output,recipe)]
@@ -188,10 +190,10 @@ def main():
             use_hr=hr_opt and not hl_var and not args.stock_grain and partial_highlight.supports_stock(target_stock) and is_raw
             # The negative revision retains its historical fingerprint. New
             # RAW decodes also clean the input when using an older revision.
-            use_bcc=args.bayer_chroma_clean and is_raw
+            noise_mode=args.raw_noise_version if args.bayer_chroma_clean and is_raw else 0
             decoded=load(args.source,with_native=edge==0,one_light=args.one_light,
                          daylight_gate=dg,auto_exposure=args.auto_exposure,raw_exposure=args.raw_exposure or 'camera',
-                         highlight_variant=hl_var,highlight_recovery=use_hr,bayer_chroma_clean_enabled=use_bcc,
+                         highlight_variant=hl_var,highlight_recovery=use_hr,raw_noise_version=noise_mode,
                          raw_bradford=args.raw_bradford,lens_shading_strength=args.lens_shading)
             working,photo=decoded if edge==0 else (decoded,decoded)
             desk=Darkroom(working)
@@ -230,7 +232,7 @@ def main():
                 asymmetric_dir=asym_opt,
                 two_pop_grain=tp_opt,
                 bayer_chroma_clean=bcc_opt,
-                raw_chroma_clean=use_bcc,
+                raw_chroma_clean=bool(noise_mode),raw_noise_version=noise_mode or 1,
                 scan=None if scan_cfg.is_identity else scan_cfg,
                 chemical_acutance=args.chemical_acutance,
                 lens_glass=args.lens_glass,
@@ -253,7 +255,7 @@ def main():
                     photo=load(args.source,edge=edge,anchor=photo.anchor,expected=photo.digest,
                                raw_exposure=settings.raw_exposure,auto_exposure=settings.auto_exposure,
                                raw_profile_version=settings.raw_profile_version,one_light=args.one_light,daylight_gate=dg,
-                               highlight_variant=hl_var,highlight_recovery=use_hr,bayer_chroma_clean_enabled=use_bcc,
+                               highlight_variant=hl_var,highlight_recovery=use_hr,raw_noise_version=noise_mode,
                                raw_bradford=args.raw_bradford,lens_shading_strength=args.lens_shading)
             else:jobs=[(args.output,desk.resolve(settings))]
         for target,recipe in jobs:

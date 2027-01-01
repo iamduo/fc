@@ -165,11 +165,20 @@ class Photo:
 def load(path, *, edge=1440, anchor=None, expected=None, with_native=False, wide_tiff=True,
          one_light=False, daylight_gate=None, auto_exposure=False, raw_exposure='camera',
          raw_profile_version=camera_exposure.CURRENT_VERSION, highlight_variant=None,
-         highlight_recovery=False, bayer_chroma_clean_enabled=True,
+         highlight_recovery=False, bayer_chroma_clean_enabled=None, raw_noise_version=None,
          raw_bradford=True, lens_shading_strength=0.0, lens_shading_model=None):
     """Apply one input transform. Auto and Linear RAW bypass the camera profile."""
     if raw_exposure not in ('camera', 'linear'):raise ValueError('Unknown RAW exposure mode')
     camera_exposure.validate_version(raw_profile_version)
+    # Previously callers passed a boolean to replay chroma-only cleanup.
+    # Only a fresh decode with neither argument opts into the new default.
+    if raw_noise_version is None:
+        raw_noise_version = (bayer_chroma_clean.CURRENT_VERSION if bayer_chroma_clean_enabled is None
+                             else int(bool(bayer_chroma_clean_enabled)))
+    if type(raw_noise_version) is not int or raw_noise_version not in (0, 1, 2):
+        raise ValueError('Unsupported RAW noise reduction version')
+    if bayer_chroma_clean_enabled is not None and bool(bayer_chroma_clean_enabled) != bool(raw_noise_version):
+        raise ValueError('Conflicting RAW noise reduction settings')
     path=Path(path).expanduser().resolve(strict=True)
     if not path.is_file():raise ValueError('Choose a photo file')
     if edge<0:raise ValueError('The pixel limit must be non-negative')
@@ -187,10 +196,11 @@ def load(path, *, edge=1440, anchor=None, expected=None, with_native=False, wide
         use_bradford = bool(raw_bradford and not use_daylight and dng_info is not None and dng_info.bradford_recommended())
         with rawpy.imread(str(path)) as raw:
             ratio=_scene_wb_ratio(raw)
-            if bayer_chroma_clean_enabled:
-                bayer_chroma_clean.apply_raw_inplace(raw,use_daylight=use_daylight)
-            hl_raw=highlight15d.capture_raw(raw) if hl_pack is not None else None
             user_black = raw_color.subifd_zero_black_fix(path, raw)
+            if raw_noise_version:
+                bayer_chroma_clean.apply_raw_inplace(raw, use_daylight=use_daylight,
+                                                     version=raw_noise_version, user_black=user_black)
+            hl_raw=highlight15d.capture_raw(raw) if hl_pack is not None else None
             post_kw = dict(
                 use_camera_wb=not use_daylight, use_auto_wb=False, no_auto_bright=True,
                 adjust_maximum_thr=0, gamma=(1,1), output_bps=16,
@@ -227,8 +237,10 @@ def load(path, *, edge=1440, anchor=None, expected=None, with_native=False, wide
             if use_daylight:
                 info['daylight_gate']=True
                 if ratio is not None:info['scene_wb']=ratio
-            if bayer_chroma_clean_enabled:
+            if raw_noise_version:
                 info['bayer_chroma_clean']=True
+                if raw_noise_version > 1:
+                    info['raw_noise_version']=raw_noise_version
             # Meter exposure anchor on the unboosted linear RAW so switching
             # highlight recovery on or off keeps scene exposure steady.
             if auto_exposure and anchor is None:

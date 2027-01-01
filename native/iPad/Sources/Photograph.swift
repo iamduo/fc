@@ -327,7 +327,7 @@ extension Session {
             ?? stock
         return printView(edit: Edit(crop: edit.crop, autoExposure: edit.autoExposure,
                                     rawExposure: edit.rawExposure, rawProfileVersion: edit.rawProfileVersion,
-                                    rawChromaClean: edit.rawChromaClean,
+                                    rawChromaClean: edit.rawChromaClean, rawNoiseVersion: edit.rawNoiseVersion,
                                     rawBradford: edit.rawBradford, lensShading: edit.lensShading,
                                     replayAnchor: edit.replayAnchor,
                                     assisted: false), stock: baselineStock)

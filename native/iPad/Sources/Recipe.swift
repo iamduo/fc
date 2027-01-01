@@ -96,6 +96,7 @@ struct Recipe: Codable {
         let raw_exposure: RAWExposure?
         let raw_profile_version: Int?
         let raw_chroma_clean: Bool?
+        let raw_noise_version: Int?
         let raw_bradford: Bool?
         let lens_shading: Double?
         let paper: String?
@@ -162,6 +163,7 @@ struct Recipe: Codable {
                             raw_exposure: frame.raw ? edit.rawExposure ?? .camera : nil,
                             raw_profile_version: frame.raw ? edit.rawProfileVersion ?? 1 : nil,
                             raw_chroma_clean: frame.raw && edit.rawChromaClean == true ? true : nil,
+                            raw_noise_version: frame.raw && edit.rawNoiseMode > 1 ? edit.rawNoiseMode : nil,
                             raw_bradford: (frame.raw && edit.useRawBradford) ? true : nil,
                             lens_shading: (frame.raw && edit.lensShadingStrength > 1e-4) ? (edit.lensShadingStrength * 1000).rounded() / 1000 : nil,
                             paper: stock.overridePaper(edit.paper), virtual: edit.virtual)
@@ -200,6 +202,7 @@ struct Recipe: Codable {
         guard (schema == "filmcomputer.photo.1" || schema == ScanFinish.schemaV2),
               input_version == Catalog.shared.inputVersion,
               (1...RAWExposure.currentProfileVersion).contains(profileVersion),
+              (1...RAWNoise.currentVersion).contains(s.raw_noise_version ?? 1),
               (-8...8).contains(anchor_ev), automatic || camera || anchor_ev == 0,
               let index = frame.stocks.firstIndex(where: { $0.id == id }),
               frame.stocks[index].paper == (s.material == "negative"),
@@ -249,6 +252,7 @@ struct Recipe: Codable {
                         wideTIFF: s.wide_tiff ?? false, oneLight: s.one_light == true ? true : nil,
                         autoExposure: automatic, rawExposure: base, rawProfileVersion: profileVersion,
                         rawChromaClean: frame.raw && s.raw_chroma_clean == true ? true : nil,
+                        rawNoiseVersion: frame.raw && s.raw_chroma_clean == true ? s.raw_noise_version : nil,
                         rawBradford: frame.raw && s.raw_bradford == true ? true : false,
                         lensShading: (s.lens_shading ?? 0.0) > 1e-4 ? s.lens_shading : nil,
                         paper: frame.stocks[index].overridePaper(s.paper),

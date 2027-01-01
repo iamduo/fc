@@ -768,6 +768,8 @@ data class CameraExposure(
     }
 }
 
+const val CURRENT_RAW_NOISE_VERSION = 2
+
 data class Edit(
     val crop: List<Double>? = null,
     val geometry: CropGeometry? = null,
@@ -784,6 +786,7 @@ data class Edit(
     val rawProfileVersion: Int = RAWExposure.CURRENT_PROFILE_VERSION,
     val rawBradford: Boolean = true,
     val rawChromaClean: Boolean = true,
+    val rawNoiseVersion: Int = if (rawChromaClean) CURRENT_RAW_NOISE_VERSION else 1,
     val lensShading: Double = 0.0,
     val recipeAnchor: Double? = null,
     val paper: String? = null,
@@ -950,7 +953,14 @@ data class Edit(
     fun useTwoPopGrain(stock: Stock): Boolean = fidelityEligible(stock) && twoPopGrain
     // Preserve the versioned negative flag for legacy stock identity and recipes.
     fun useBayerChromaClean(stock: Stock): Boolean = fidelityEligible(stock) && bayerChromaClean
-    fun useRawChromaClean(stock: Stock?): Boolean = rawChromaClean || (stock != null && useBayerChromaClean(stock))
+    // Only a versioned input switch can opt into adaptive denoising.
+    // Older negative revisions retain their original chroma-only eligibility.
+    fun rawNoiseMode(stock: Stock?): Int = when {
+        rawChromaClean -> rawNoiseVersion
+        stock != null && useBayerChromaClean(stock) -> 1
+        else -> 0
+    }
+    fun useRawChromaClean(stock: Stock?): Boolean = rawNoiseMode(stock) != 0
     fun useFullFidelity(stock: Stock): Boolean =
         useAsymmetricDir(stock) && useTwoPopGrain(stock) && useHighlightRecovery(stock) && useBayerChromaClean(stock)
     fun useAnyFidelity(stock: Stock): Boolean =
@@ -1078,6 +1088,7 @@ data class Frame(
     val cameraModel: String? = null,
     val dngBaselineEV: Double? = null,
     val defaultRawChromaClean: Boolean = true,
+    val defaultRawNoiseVersion: Int = if (defaultRawChromaClean) CURRENT_RAW_NOISE_VERSION else 1,
 ) {
     val extension: String get() = file.substringAfterLast('.', "").lowercase(Locale.US)
     val externalDisplayName: String get() = "$name.$extension"
@@ -1089,7 +1100,10 @@ data class Frame(
     )
     // Frames imported without a separate edit file retain their import-time default.
     fun initialEdit(catalog: Catalog, index: Int): Edit =
-        freshEdit(catalog, index).copy(rawChromaClean = defaultRawChromaClean && isRaw(catalog))
+        freshEdit(catalog, index).copy(
+            rawChromaClean = defaultRawChromaClean && isRaw(catalog),
+            rawNoiseVersion = if (defaultRawChromaClean && isRaw(catalog)) defaultRawNoiseVersion else 1,
+        )
     val aspect: Double get() = if (height > 0) width.toDouble() / height.toDouble() else 1.5
     val megapixels: Double get() = (width.toDouble() * height.toDouble()) / 1_000_000.0
 }

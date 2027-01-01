@@ -480,7 +480,7 @@ struct FilmControlPopover: View {
         })
     }
     private var filmSheetKey: String {
-        "\(m.source?.path ?? "")|\(m.edit.manual["film_ev"] ?? 0)|\(m.edit.assist)|\(m.edit.raw_exposure?.rawValue ?? "auto")|\(m.edit.autoExposure)|\(m.edit.raw_chroma_clean == true)|\(m.edit.rawBradford)|\(Int((m.edit.lensShading * 100).rounded()))"
+        "\(m.source?.path ?? "")|\(m.edit.manual["film_ev"] ?? 0)|\(m.edit.assist)|\(m.edit.raw_exposure?.rawValue ?? "auto")|\(m.edit.autoExposure)|\(m.edit.raw_chroma_clean == true ? (m.edit.raw_noise_version ?? 1) : 0)|\(m.edit.rawBradford)|\(Int((m.edit.lensShading * 100).rounded()))"
     }
     private func choose(_ stock: String) {
         if let roll = m.currentRoll, applyRoll {

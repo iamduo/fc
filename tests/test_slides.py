@@ -134,7 +134,7 @@ class SlideTests(unittest.TestCase):
         data['settings'].pop('filter_81c')
         data['settings'].pop('slide_stock')
         data['renderer_sha256']='ae9efaafb294d85e8afd8fbb6f0dd24154c41ba484421bc1cca0dcae88af4fbe'
-        self.assertEqual(Recipe.parse(data).settings,Settings(material='reversal',area_grain=False,raw_chroma_clean=False))
+        self.assertEqual(Recipe.parse(data).settings,Settings(material='reversal',area_grain=False,raw_chroma_clean=False,raw_bradford=False))
         data['settings']['filter_81c']=True
         with self.assertRaises(ValueError):Recipe.parse(data)
 
@@ -165,7 +165,7 @@ class SlideTests(unittest.TestCase):
         original=desk.last
         with patch.object(desk.room,'resolve',wraps=desk.room.resolve) as resolve:
             reply=desk.execute(dict(req,unassisted=True))
-            resolve.assert_called_once_with(replace(settings,assist=False,raw_chroma_clean=False))
+            resolve.assert_called_once_with(replace(settings,assist=False,raw_chroma_clean=False,raw_bradford=False))
         self.assertIs(desk.last,original)
         self.assertEqual(reply['resolved'],assisted['resolved'])
         self.assertEqual(reply['region'],[428,0,41,27])

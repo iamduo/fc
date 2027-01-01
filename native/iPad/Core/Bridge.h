@@ -141,6 +141,8 @@ int pad_zoom_open_profile_15d(const char *path, int daylightGate, uint64_t cance
 int pad_zoom_open_highlight(const char *path, int daylightGate, int highlightRecovery, uint64_t cancelToken,
                             PadZoomRaw **out, int *width, int *height, double *anchor, double *sceneWB,
                             const double *curve, int curveCount, const char *highlightPack);
+// The bayerChromaClean parameter on all RAW entry points is versioned.
+// 0 bypasses cleanup, 1 replays chroma-only cleanup, 2 is adaptive RAW denoising.
 int pad_zoom_open_fidelity(const char *path, int daylightGate, int highlightRecovery, int bayerChromaClean, uint64_t cancelToken,
                            PadZoomRaw **out, int *width, int *height, double *anchor, double *sceneWB,
                            const double *curve, int curveCount, const char *highlightPack);

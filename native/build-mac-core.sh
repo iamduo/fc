@@ -82,6 +82,7 @@ CORE_HEADERS=(
     "$PWD/filmcomputer/Highlight15D.hpp"
     "$PWD/filmcomputer/PartialHighlight.hpp"
     "$PWD/filmcomputer/BayerChromaClean.hpp"
+    "$PWD/filmcomputer/RawDenoise.hpp"
 )
 
 newest_header=0

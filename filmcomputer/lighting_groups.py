@@ -136,7 +136,7 @@ def measure_frame_evidence(
     path = Path(source_path)
     is_raw = path.suffix.lower()[1:] in RAWS
     recipe = Recipe.parse(frozen) if frozen is not None else None
-    cfg = Settings.parse({'assist': not is_raw, 'raw_chroma_clean': is_raw, 'raw_bradford': is_raw, **settings_dict})
+    cfg = Settings.for_source(settings_dict, is_raw)
     decode = recipe.settings if recipe is not None else cfg
     daylight_gate = catalog.needs_daylight_gate(cfg.stock, cfg.one_light, is_raw)
     ph = load(
@@ -146,7 +146,7 @@ def measure_frame_evidence(
         wide_tiff=cfg.wide_tiff, one_light=cfg.one_light, daylight_gate=daylight_gate,
         highlight_variant=cfg.highlight_variant,
         highlight_recovery=cfg.use_highlight_recovery and is_raw,
-        bayer_chroma_clean_enabled=decode.use_raw_chroma_clean and is_raw,
+        raw_noise_version=decode.raw_noise_mode if is_raw else 0,
         raw_bradford=cfg.raw_bradford,
         lens_shading_strength=cfg.lens_shading,
     )

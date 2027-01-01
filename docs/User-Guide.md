@@ -93,7 +93,7 @@ RAW Bayer / X-Trans Mosaic (or Wide 16-bit TIFF / SDR)
   │             └─ Optional Daylight-Gate Decode (Tungsten stocks & One-light mode)
   │
   ├─[Stage 2] Pre-Film RAW Fidelity
-  │             ├─ 2a. Bayer color noise reduction for all profiles (BayerChromaClean.hpp)
+  │             ├─ 2a. Adaptive Bayer noise reduction for all profiles (RawDenoise.hpp)
   │             └─ 2b. Partial highlight recovery for color negatives (PartialHighlight.hpp)
   │
   ├─[Stage 3] 81-Band Spectral Reconstruction (380–780 nm, 5 nm) + Compensated Wratten Lens Filter
@@ -118,7 +118,7 @@ RAW Bayer / X-Trans Mosaic (or Wide 16-bit TIFF / SDR)
 
 ### Stage 1 · RAW & Image Input (Camera Exposure)
 
-![Figure 03 · Stages 1–2 · Camera Exposure Curves, Chroma-Only Bayer Shadow Cleanup & Partial Highlight Recovery](assets/user-guide/03-raw-fidelity.svg)
+![Figure 03 · Stages 1–2 · Camera Exposure Curves, Adaptive Bayer Noise Reduction & Partial Highlight Recovery](assets/user-guide/03-raw-fidelity.svg)
 
 *Source:* `filmcomputer/photo.py`, `filmcomputer/camera_exposure.py`, `filmcomputer/camera_profile.py`, `native/iPad/Core/Input.cpp`, `native/iPad/Core/Tiff.mm`
 
@@ -132,21 +132,18 @@ RAW Bayer / X-Trans Mosaic (or Wide 16-bit TIFF / SDR)
 
 ### Stage 2 · Pre-Film RAW Fidelity
 
-New edits of supported Bayer RAWs use **color noise reduction on every profile**. This includes Original 01, Natural, Neutral, slides, Instant, black and white, and all color negative versions. Setting **Grain to 0** removes simulated grain while keeping RAW cleanup active. X-Trans files and rendered images bypass this step. Partial highlight recovery keeps its own color negative settings.
+New edits of supported Bayer RAWs use **adaptive noise reduction on every profile**, including Original 01, Natural, Neutral, slides, Instant, black and white, and every color negative version. The camera input is cleaned before film development. Setting **Grain to 0** removes simulated grain and leaves sensor cleanup active. Partial highlight recovery keeps its own settings. X-Trans files and rendered images bypass Bayer cleanup.
 
-Saved edits and recipes keep the cleanup behavior they had when saved. New RAW recipes store `raw_chroma_clean` separately from the stock version. To see the new default on an older photograph, start a fresh edit on a separate copy of the RAW.
+To compare a saved edit with the new default, open a separate copy of the original RAW as a fresh edit. Choose the same profile and exposure, set Grain to 0, and inspect both at **1:1**. Check smooth shadows for speckles and fine edges for lost texture.
 
-#### 2a. Variance-Calibrated Chroma-Only Pre-Film Bayer Shadow Cleanup (`bayer-chroma-clean-v1`)
-*Source:* `filmcomputer/BayerChromaClean.hpp`, `filmcomputer/bayer_chroma_clean.cpp`, `filmcomputer/bayer_chroma_clean.py`, `native/iPad/Core/Input.cpp`
+#### 2a. Adaptive Bayer Noise Reduction
+*Source:* `filmcomputer/RawDenoise.hpp`, `filmcomputer/raw_denoise.cpp`, `filmcomputer/bayer_chroma_clean.py`, `native/iPad/Core/Input.cpp`
 
-At high ISO, sensor noise can show up as magenta and green speckles in dark areas. Reducing these differences before demosaicing helps keep them from spreading into larger patches during development.
+- **Measure the frame.** The decoder estimates shot noise and read noise from each of the four Bayer positions. When a scene spans too few brightness levels, it estimates noise directly from local differences. It skips cleanup if it cannot measure noise reliably.
+- **Align the samples.** Red, blue and the two green positions are compared at the same spatial center. This avoids the repeating 2×2 texture that can appear when neighboring samples share one correction.
+- **Protect detail.** The filter distinguishes local edges and fine texture from brightness and color fluctuations at several scales. It backs off in clean areas. Photosites at or above 97% of channel saturation keep their original values. Full-resolution output and tiled 1:1 inspection use the same pass.
 
-- Runs **in-place on the unpacked 16-bit Bayer mosaic right before demosaicing**, identical across full-frame decodes and tiled 1:1 native zoom.
-- Estimates per-channel shot gain and read-noise variance `(gain, read_var)` directly from the frame's own raw pixels (zero camera LUTs or ML).
-- Separates luminance from the color differences `R−G`, `B−G` and `G1−G2` at four scales using B3-spline wavelets. Wiener shrinkage targets only the color differences.
-- **Hard protection guards:**
-  - Any raw site at `≥ 97%` of channel saturation is **bit-identical** (zero impact on clipped highlights or specular edges).
-  - Clean low-ISO frames naturally measure tiny noise variance so shrinkage vanishes automatically: verified **99.17% edge retention** on ISO 64 brick/sky detail while cutting native ISO 3200 shadow chroma RMS by **−79.2%** on 102 MP Hasselblad X2D `.3FR` frames.
+New RAW recipes record `raw_chroma_clean = true` and `raw_noise_version = 2`. Saved edits and recipes with the switch alone retain the original color-only filter. Earlier ones keep their original stock-specific behavior.
 
 #### 2b. Deterministic Zero-ML Partial Highlight Recovery Above `1.0` (`partial-highlight-v2`)
 *Source:* `filmcomputer/PartialHighlight.hpp`, `filmcomputer/partial_highlight.py`, `native/iPad/Core/Input.cpp`
@@ -428,7 +425,7 @@ Film Computer **never silently alters an existing saved edit or exported recipe*
 - **CLI Opt-In Darkroom & Rollback Flags:**
   - `--material bw --bw-stock <acros100|trix400|delta100|hp5plus|doublex5222|ortho80>` with `--bw-filter <W8|W21|W25|W11>`, `--bw-grade <0..5>`, `--bw-split-soft <EV> --bw-split-hard <EV>`, and `--bw-tone <neutral_fb|warmtone_fb|selenium_fb>`.
   - `--paper drum_scan`, `--output-space <srgb|display_p3|edr_2_5|edr_4_0>`, `--chemical-acutance`, `--lens-glass <subtle|vintage>`, `--dev-process <pull_1|push_1|push_2>`, `--scene-light <tungsten|fluorescent|warm_led|sodium>`, and `--burn-grad*` / `--burn-rad*` for enlarger-space optical dodge & burn.
-  - `--legacy-negative` restores the prior standard negative release (`v2` on Portra 400, `v5` on CineStill 800T, `v1` on all other negatives). Add `--no-bayer-chroma-clean` to also disable RAW color noise reduction.
+  - `--legacy-negative` restores the prior standard negative release (`v2` on Portra 400, `v5` on CineStill 800T, `v1` on all other negatives). Use `--raw-noise-version 1` for the previous color-only pass or `--no-bayer-chroma-clean` to turn off both brightness and color cleanup.
   - Granular toggles `--no-highlight-recovery`, `--no-asymmetric-dir`, `--no-two-pop-grain`, and `--no-bayer-chroma-clean` allow isolating individual stages for diagnostics or A/B comparisons.
   - `--replay <print.film.json>` strictly reproduces any saved print.
 - **Private Visual Log:** Every calibration change appends an immutable, checksum-verified run to the private visual log (`research.visual_log record` & `verify`, run `000075` for the 25-negative fidelity release) comparing every stock against both initial baseline and last accepted revision on a pinned RAW photograph.
@@ -457,7 +454,7 @@ During controlled experiments on 102 MP Hasselblad X2D `.3FR` scenes and spectra
 1. **RGB-to-Spectrum Metamerism:** Reconstructing 81 wavelengths from 3 camera RGB channels cannot uniquely separate metameric light sources—particularly narrowband RGB LEDs, cheap fluorescents, or sodium vapor lamps (where synthetic 24-patch p95 error rises from `4.38 ΔE₀₀` under D55 to `16.47 ΔE₀₀` under narrowband stress light).
 2. **Physical Photographic Validation Is Deferred:** Emulsion curves, dye spectra, and MTFs come from published manufacturer datasheets and pinned spectral archives, verified by numerical checks and visual review; physical validation against matched lab-developed rolls, prints, and spectrophotometric measurements remains deferred under *Nice to have* in the [Master Strategy](../Film-Computer-Strategy.md#nice-to-have).
 3. **Output Color Spaces & Adaptive Detail:** Default exports target 8-bit/16-bit sRGB; opt-in **Display P3** and **Optical EDR 2.5× / 4×** (Rec.2100 ST 2084 PQ 16-bit PNG/TIFF) are available across Mac, iPad, Android, and CLI. ISO Gain Map JPEG/HEIC output and adaptive detail preservation remain outside the current build.
-4. **Input-Dependent Headroom:** Pre-film Bayer chroma cleanup and partial highlight recovery require a RAW mosaic; rendered JPEG/HEIC/TIFF inputs remain display-limited and cannot recover highlights clipped before import.
+4. **Input-Dependent Headroom:** Pre-film Bayer noise reduction and partial highlight recovery require a RAW mosaic; rendered JPEG/HEIC/TIFF inputs remain display-limited and cannot recover highlights clipped before import.
 
 ---
 

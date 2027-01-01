@@ -84,6 +84,7 @@ struct Edit: Codable, Equatable {
     var raw_profile_version: Int?
     // Only new RAW edits opt in. A missing key preserves the old stock-specific behavior.
     var raw_chroma_clean: Bool?
+    var raw_noise_version: Int?
     // Missing in pre-default saved edits; defaults to on for RAWs unless explicitly false (or replayed from a legacy recipe).
     var raw_bradford: Bool? = nil
     var rawBradford: Bool { raw_bradford != false }
@@ -111,6 +112,7 @@ struct Edit: Codable, Equatable {
         self.raw_exposure = raw ? .camera : nil
         self.raw_profile_version = raw ? RAWExposure.currentProfileVersion : nil
         self.raw_chroma_clean = raw ? true : nil
+        self.raw_noise_version = raw ? RAWNoise.currentVersion : nil
         self.raw_bradford = raw ? true : nil
         if raw && material == "reversal" { inactiveAssist = false }
         self.intent = intent
@@ -307,6 +309,7 @@ struct Edit: Codable, Equatable {
         // The worker defaults a missing key to the new RAW policy. Even snapshots
         // predating raw_exposure must send an explicit legacy value in transit.
         settings["raw_chroma_clean"] = raw_chroma_clean ?? false
+        if raw_chroma_clean != true { settings.removeValue(forKey: "raw_noise_version") }
         settings["raw_bradford"] = rawBradford
         let ls = lensShading
         if ls > 1e-4 { settings["lens_shading"] = (ls * 1000).rounded() / 1000 } else { settings.removeValue(forKey: "lens_shading") }
@@ -1500,6 +1503,9 @@ struct Inspection {
     func applyVariation(_ frozen: Object, name: String, save: Bool, storage: UserDefaults = .standard) throws {
         guard inStockLab, let settings = frozen["settings"] as? Object else { throw Problem("Preview this stock first.") }
         var revised = try JSONDecoder().decode(Edit.self, from: JSONSerialization.data(withJSONObject: settings))
+        // This is a recipe, not a new import. Omitted RAW processing switches
+        // must keep their saved meaning when the variation is renamed.
+        if revised.raw_bradford == nil { revised.raw_bradford = false }
         revised.finish_scale = 1
         revised.inactiveAssist = edit.inactiveAssist
         if revised.material != "reversal" { revised.slide_view = edit.slide_view }

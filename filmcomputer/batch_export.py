@@ -237,6 +237,7 @@ def atomic_export_single(
         if frozen_recipe is not None:
             parsed = darkroom.Recipe.parse(frozen_recipe)
             settings = replace(settings, raw_chroma_clean=parsed.settings.raw_chroma_clean,
+                               raw_noise_version=parsed.settings.raw_noise_version,
                                bayer_chroma_clean=parsed.settings.bayer_chroma_clean,
                                raw_bradford=parsed.settings.raw_bradford,
                                lens_shading=parsed.settings.lens_shading)
@@ -249,7 +250,7 @@ def atomic_export_single(
                 wide_tiff=settings.wide_tiff, one_light=settings.one_light, daylight_gate=daylight_gate,
                 highlight_variant=settings.highlight_variant,
                 highlight_recovery=use_hr,
-                bayer_chroma_clean_enabled=settings.use_raw_chroma_clean and is_raw,
+                raw_noise_version=settings.raw_noise_mode if is_raw else 0,
                 raw_bradford=settings.raw_bradford,
                 lens_shading_strength=settings.lens_shading,
             )
@@ -262,7 +263,7 @@ def atomic_export_single(
                 wide_tiff=settings.wide_tiff, one_light=settings.one_light, daylight_gate=daylight_gate,
                 highlight_variant=settings.highlight_variant,
                 highlight_recovery=use_hr,
-                bayer_chroma_clean_enabled=settings.use_raw_chroma_clean and is_raw,
+                raw_noise_version=settings.raw_noise_mode if is_raw else 0,
                 raw_bradford=settings.raw_bradford,
                 lens_shading_strength=settings.lens_shading,
             )

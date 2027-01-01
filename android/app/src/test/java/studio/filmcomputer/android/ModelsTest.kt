@@ -578,9 +578,17 @@ class ModelsTest {
         val v3Replay = RecipeCodec.decodeAndReplay(v3Json, frame, catalog)
         assertTrue(v3Replay.useFullFidelity(portra))
         assertEquals(v3Obj.getString("renderer_sha256"), v3Replay.model(portra, catalog))
+        assertEquals(2, v3Replay.rawNoiseMode(portra))
+        assertEquals(2, fresh.copy(stockGrain = true).rawNoiseMode(portra))
+        assertEquals(2, fresh.copy(areaGrain = false).rawNoiseMode(portra))
+        v3Settings.remove("raw_noise_version")
+        val chromaOnly = RecipeCodec.decodeAndReplay(v3Obj.toString(), frame, catalog)
+        assertEquals(1, chromaOnly.rawNoiseMode(portra))
+        assertEquals(1, chromaOnly.rawNoiseMode(slide))
         v3Settings.remove("raw_chroma_clean")
         val oldV3 = RecipeCodec.decodeAndReplay(v3Obj.toString(), frame, catalog)
         assertFalse(oldV3.rawChromaClean)
+        assertEquals(1, oldV3.rawNoiseMode(portra))
         assertTrue(oldV3.useRawChromaClean(portra))
         assertFalse(oldV3.useRawChromaClean(slide))
         assertFalse(oldV3.copy(stockGrain = true).useRawChromaClean(portra))
@@ -633,7 +641,21 @@ class ModelsTest {
             val settings = recipe.getJSONObject("settings")
             assertTrue(settings.getBoolean("raw_chroma_clean"))
             assertFalse(settings.has("bayer_chroma_clean"))
-            assertTrue(RecipeCodec.decodeAndReplay(recipe.toString(), frame, catalog).useRawChromaClean(stock))
+            assertEquals(2, settings.getInt("raw_noise_version"))
+            assertEquals(2, RecipeCodec.decodeAndReplay(recipe.toString(), frame, catalog).rawNoiseMode(stock))
+            for (bad in listOf(0, 3, 1.5, true, "2")) {
+                settings.put("raw_noise_version", bad)
+                assertTrue(runCatching { RecipeCodec.decodeAndReplay(recipe.toString(), frame, catalog) }.isFailure)
+            }
+            settings.remove("raw_noise_version")
+            val chroma = RecipeCodec.decodeAndReplay(recipe.toString(), frame, catalog)
+            assertEquals(1, chroma.rawNoiseMode(stock))
+            assertFalse(JSONObject(RecipeCodec.encode(frame, chroma, Decision(), catalog))
+                .getJSONObject("settings").has("raw_noise_version"))
+            if (!stock.isDigital) {
+                assertEquals(2, MeterCacheKey.from(frame, edit.copy(assisted = true), catalog)?.rawNoiseMode)
+                assertEquals(1, MeterCacheKey.from(frame, chroma.copy(assisted = true), catalog)?.rawNoiseMode)
+            }
 
             // Older recipes have the same renderer hash and stock revision, but skip RAW cleanup.
             settings.remove("raw_chroma_clean")
@@ -655,13 +677,19 @@ class ModelsTest {
         try {
             val store = LibraryStore(tmpDir)
             store.saveFrame(frame)
-            assertTrue(store.loadEdit(store.loadFrames().single(), catalog, 0).rawChromaClean)
+            assertEquals(2, store.loadEdit(store.loadFrames().single(), catalog, 0).rawNoiseMode(stocks.first()))
+            store.saveFrame(frame.copy(defaultRawNoiseVersion = 1))
+            val oldFrame = store.loadFrames().single()
+            assertEquals(1, store.loadEdit(oldFrame, catalog, 0).rawNoiseMode(stocks.first()))
+            assertEquals(2, oldFrame.freshEdit(catalog).rawNoiseMode(stocks.first()))
             store.saveFrame(frame.copy(defaultRawChromaClean = false))
             assertFalse(store.loadEdit(store.loadFrames().single(), catalog, 0).rawChromaClean)
             store.saveEdit(frame.id, fresh)
             assertEquals(fresh, store.loadEdit(frame, catalog, 0))
             // Older nonnegative edits can carry an inactive, true negative-only flag.
-            val old = store.encodeEdit(fresh).apply { remove("rawChromaClean") }
+            val old = store.encodeEdit(fresh).apply { remove("rawNoiseVersion") }
+            assertEquals(1, store.decodeEdit(old).rawNoiseMode(stocks.first()))
+            old.remove("rawChromaClean")
             val restored = store.decodeEdit(old)
             assertTrue(restored.bayerChromaClean)
             assertFalse(restored.useRawChromaClean(stocks.first()))

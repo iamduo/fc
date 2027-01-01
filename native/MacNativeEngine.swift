@@ -260,7 +260,7 @@ private final class MacRaster {
     static func read(_ url: URL, anchor: Double? = nil, previewEdge: Int32 = 0,
                      wideTIFF: Bool = true, daylightGate: Bool = false,
                      cameraCurve: [Double]? = nil, highlightPack: String? = nil,
-                     highlightRecovery: Bool = false, bayerChromaClean: Bool = false,
+                     highlightRecovery: Bool = false, rawNoiseMode: Int = 0,
                      rawBradford: Bool = false, lensShading: Double = 0.0) throws -> MacRaster {
         let ext = url.pathExtension.lowercased()
         if MacCatalog.shared.raw.contains(ext) {
@@ -269,7 +269,7 @@ private final class MacRaster {
             var meter = anchor ?? .nan
             var wb: [Double] = [.nan, .nan, .nan]
             let status = pad_raw_timed_color(
-                url.path, previewEdge, daylightGate ? 1 : 0, highlightRecovery ? 1 : 0, bayerChromaClean ? 1 : 0,
+                url.path, previewEdge, daylightGate ? 1 : 0, highlightRecovery ? 1 : 0, Int32(rawNoiseMode),
                 rawBradford ? 1 : 0, Float(lensShading),
                 &pixels, &w, &h, &nw, &nh, &meter, &wb,
                 cameraCurve, Int32(cameraCurve?.count ?? 0), highlightPack
@@ -858,6 +858,7 @@ private struct MacSettings: Equatable {
     var raw_exposure: RAWExposure = .camera
     var raw_profile_version: Int = RAWExposure.currentProfileVersion
     var raw_chroma_clean: Bool = false
+    var raw_noise_version: Int = 1
     var raw_bradford: Bool = true
     var lens_shading: Double = 0.0
     var stock_variant: String? = nil
@@ -920,7 +921,9 @@ private struct MacSettings: Equatable {
     var useTwoPopGrain: Bool { two_pop_grain && fidelityEligible }
     var useBayerChromaClean: Bool { bayer_chroma_clean && fidelityEligible }
     // Keep legacy negative eligibility and revision hashes separate from RAW input policy.
-    var useRawChromaClean: Bool { raw_chroma_clean || useBayerChromaClean }
+    var rawNoiseMode: Int {
+        RAWNoise.mode(enabled: raw_chroma_clean, version: raw_noise_version, legacy: useBayerChromaClean)
+    }
     var useFullFidelity: Bool { useAsymmetricDir && useTwoPopGrain && useHighlightRecovery && useBayerChromaClean }
     var useAnyFidelity: Bool { useAsymmetricDir || useTwoPopGrain || useHighlightRecovery || useBayerChromaClean }
     var useStockGrain: Bool { stock_grain && !stock.isDigital && virtual == nil && !stock.isCustom }
@@ -1086,7 +1089,10 @@ private struct MacSettings: Equatable {
         if isRaw {
             out["raw_exposure"] = raw_exposure.rawValue
             out["raw_profile_version"] = raw_profile_version
-            if raw_chroma_clean { out["raw_chroma_clean"] = true }
+            if raw_chroma_clean {
+                out["raw_chroma_clean"] = true
+                if raw_noise_version > 1 { out["raw_noise_version"] = raw_noise_version }
+            }
             if raw_bradford { out["raw_bradford"] = true }
             if lens_shading > 1e-4 { out["lens_shading"] = (lens_shading * 1000).rounded() / 1000 }
         }
@@ -1194,6 +1200,15 @@ private struct MacSettings: Equatable {
             s.raw_profile_version = v
         }
         if let rc = merged["raw_chroma_clean"] as? Bool { s.raw_chroma_clean = rc }
+        if let value = merged["raw_noise_version"] {
+            guard let v = jsonNumber(value), v == 1 || v == Double(RAWNoise.currentVersion) else {
+                throw Problem("Unsupported RAW noise reduction version.")
+            }
+            s.raw_noise_version = Int(v)
+        } else if s.raw_chroma_clean && dict["raw_chroma_clean"] == nil {
+            // Only a fresh request inherits the latest version from defaults.
+            s.raw_noise_version = RAWNoise.currentVersion
+        }
         if let rb = merged["raw_bradford"] as? Bool { s.raw_bradford = rb }
         if let ls = jsonNumber(merged["lens_shading"]) {
             guard ls.isFinite, (0.0...1.0).contains(ls) else {
@@ -1529,7 +1544,7 @@ private struct PhotoCacheKey: Hashable {
     let wideTIFF: Bool
     let daylightGate: Bool
     let highlightRecovery: Bool
-    let bayerChromaClean: Bool
+    let rawNoiseMode: Int
     let autoExposure: Bool
     let rawExposure: RAWExposure?
     let rawProfileVersion: Int?
@@ -1678,7 +1693,8 @@ private final class OpenedMacPhoto {
             info["camera_curve"] = cameraCurveActive
             info["daylight_gate"] = key.daylightGate
             info["highlight_recovery"] = key.highlightRecovery
-            info["bayer_chroma_clean"] = key.bayerChromaClean
+            info["bayer_chroma_clean"] = key.rawNoiseMode != 0
+            if key.rawNoiseMode > 1 { info["raw_noise_version"] = key.rawNoiseMode }
             if key.rawBradford { info["raw_bradford"] = true }
             if key.lensShadingMilli > 0 { info["lens_shading"] = Double(key.lensShadingMilli) / 1000.0 }
             if let hv = key.highlightVariant { info["highlight_variant"] = hv }
@@ -1939,7 +1955,7 @@ final class NativeMacEngine: @unchecked Sendable {
         let dgFlag = daylightGate && isRaw
         let hlVariant = isRaw ? settings.highlightVariant : nil
         let hrFlag = settings.useHighlightRecovery && isRaw && hlVariant == nil
-        let bccFlag = settings.useRawChromaClean && isRaw
+        let noiseMode = isRaw ? settings.rawNoiseMode : 0
         let rbFlag = settings.raw_bradford && isRaw
         let lsMilli = isRaw ? max(0, min(1000, Int((settings.lens_shading * 1000).rounded()))) : 0
         let autoFlag = settings.auto_exposure && isRaw
@@ -1950,7 +1966,7 @@ final class NativeMacEngine: @unchecked Sendable {
             wideTIFF: tiffFlag,
             daylightGate: dgFlag,
             highlightRecovery: hrFlag,
-            bayerChromaClean: bccFlag,
+            rawNoiseMode: noiseMode,
             autoExposure: autoFlag,
             rawExposure: isRaw ? settings.raw_exposure : nil,
             rawProfileVersion: isRaw ? settings.raw_profile_version : nil,
@@ -2014,7 +2030,7 @@ final class NativeMacEngine: @unchecked Sendable {
             cameraCurve: camProfile.curve,
             highlightPack: hlPack,
             highlightRecovery: hrFlag,
-            bayerChromaClean: bccFlag,
+            rawNoiseMode: noiseMode,
             rawBradford: rbFlag,
             lensShading: Double(lsMilli) / 1000.0
         )
@@ -2078,7 +2094,7 @@ final class NativeMacEngine: @unchecked Sendable {
             cameraCurve: camProfile.curve,
             highlightPack: hlPack,
             highlightRecovery: photo.key.highlightRecovery,
-            bayerChromaClean: photo.key.bayerChromaClean,
+            rawNoiseMode: photo.key.rawNoiseMode,
             rawBradford: photo.key.rawBradford,
             lensShading: Double(photo.key.lensShadingMilli) / 1000.0
         )
@@ -3002,9 +3018,14 @@ final class NativeMacEngine: @unchecked Sendable {
                 frozenRecipe = rec
                 frozenWB = rec.sceneWB
                 if settingsDict["raw_chroma_clean"] == nil { cfg.raw_chroma_clean = rec.settings.raw_chroma_clean }
+                if settingsDict["raw_noise_version"] == nil { cfg.raw_noise_version = rec.settings.raw_noise_version }
                 if settingsDict["raw_bradford"] == nil { cfg.raw_bradford = rec.settings.raw_bradford }
             }
-            if !isRaw { cfg.raw_bradford = false }
+            if !isRaw {
+                cfg.raw_chroma_clean = false
+                cfg.raw_noise_version = 1
+                cfg.raw_bradford = false
+            }
             let dg = cfg.needsDaylightGate(isRaw: isRaw) || frozenWB != nil
             let photo = try openPhoto(path: srcPath, settings: cfg, daylightGate: dg,
                                       updateCurrent: false, cancelToken: cancelToken, isCancelled: isCancelled)
@@ -3203,6 +3224,7 @@ final class NativeMacEngine: @unchecked Sendable {
                 if settingsDict["raw_exposure"] == nil { cfg.raw_exposure = rec.settings.raw_exposure }
                 if settingsDict["raw_profile_version"] == nil { cfg.raw_profile_version = rec.settings.raw_profile_version }
                 if settingsDict["raw_chroma_clean"] == nil { cfg.raw_chroma_clean = rec.settings.raw_chroma_clean }
+                if settingsDict["raw_noise_version"] == nil { cfg.raw_noise_version = rec.settings.raw_noise_version }
                 if settingsDict["raw_bradford"] == nil { cfg.raw_bradford = rec.settings.raw_bradford }
                 if settingsDict["lens_shading"] == nil { cfg.lens_shading = rec.settings.lens_shading }
                 if settingsDict["assist"] == nil { cfg.assist = rec.settings.assist }
@@ -3217,7 +3239,13 @@ final class NativeMacEngine: @unchecked Sendable {
         }
         if cfg.one_light && !isRaw { throw Problem("One-light mode requires a RAW photograph.") }
         if cfg.highlightVariant != nil && !isRaw { throw Problem("15D highlight recovery requires a RAW photograph.") }
-        if !isRaw { cfg.raw_bradford = false }
+        if !isRaw {
+            // An older frozen decision may carry inactive RAW flags on a JPEG.
+            // Preserve those values for comparison without enabling RAW decoding.
+            cfg.raw_chroma_clean = parsedFrozen?.settings.raw_chroma_clean ?? false
+            cfg.raw_noise_version = parsedFrozen?.settings.raw_noise_version ?? 1
+            cfg.raw_bradford = parsedFrozen?.settings.raw_bradford ?? false
+        }
         var daylightGate = cfg.needsDaylightGate(isRaw: isRaw)
         if let pf = parsedFrozen, pf.sceneWB != nil { daylightGate = true }
 
@@ -3244,7 +3272,7 @@ final class NativeMacEngine: @unchecked Sendable {
                 if photo.key.highlightVariant != pf.settings.highlightVariant { return false }
                 guard photo.isRaw else { return true }
                 if photo.key.highlightRecovery != pf.settings.useHighlightRecovery ||
-                    photo.key.bayerChromaClean != pf.settings.useRawChromaClean { return false }
+                    photo.key.rawNoiseMode != pf.settings.rawNoiseMode { return false }
                 if photo.key.rawBradford != pf.settings.raw_bradford { return false }
                 if photo.key.lensShadingMilli != max(0, min(1000, Int((pf.settings.lens_shading * 1000).rounded()))) { return false }
                 let wantCam = pf.settings.raw_exposure == .camera && !pf.settings.auto_exposure
@@ -3391,10 +3419,10 @@ final class NativeMacEngine: @unchecked Sendable {
                 let cand = try MacSettings.parse(merged)
                 let needDG = cand.needsDaylightGate(isRaw: isRaw)
                 let needHR = cand.useHighlightRecovery && isRaw
-                let needBCC = cand.useRawChromaClean && isRaw
+                let needNoise = isRaw ? cand.rawNoiseMode : 0
                 let candPhoto: OpenedMacPhoto
                 if needDG == daylightGate && cand.highlightVariant == cfg.highlightVariant &&
-                   needHR == photo.key.highlightRecovery && needBCC == photo.key.bayerChromaClean {
+                   needHR == photo.key.highlightRecovery && needNoise == photo.key.rawNoiseMode {
                     candPhoto = photo
                 } else {
                     candPhoto = try openPhoto(path: sourcePath, settings: cand, daylightGate: needDG,
@@ -3763,7 +3791,7 @@ final class NativeMacEngine: @unchecked Sendable {
         case "compare":
             let specs: [(String, Bool)] = [("natural", false), (cfg.material, false), ("natural", true), (cfg.material, true)]
             let needsPlain = cfg.highlightVariant != nil || photo.key.highlightRecovery ||
-                (photo.key.bayerChromaClean && !cfg.raw_chroma_clean)
+                (photo.key.rawNoiseMode != 0 && !cfg.raw_chroma_clean)
             let plainPhoto = needsPlain
                 ? try openPhoto(path: sourcePath, settings: {
                     var c = cfg; c.material = "natural"; c.stock_variant = nil

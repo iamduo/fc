@@ -6,7 +6,7 @@ fingerprints at 4a46a4a and pin the new host separately. These pairs only
 check research provenance. They never authorize replay of a different recipe.
 """
 
-HOST = {
+HOST_AT_560F258 = {
     # ektachrome100-independent-r1
     "665566fe2bb4fbaff17167a50be8bf2070453765d6f7fdfcb45ef3f77265e0cd":
         "ecba962962c46abcb5acd621716e9aab7ffd94ffa29e9035ff0d582e42350d6d",
@@ -61,4 +61,15 @@ HOST = {
     # ektachrome100-independent-r17
     "d69fcbc72bc91d706fb54b254e3d5d7dd1a216328ce65131e6f53b0ca978a34e":
         "3cf91c9428923a7f599514f8b24daddd7331d2149ae3d0ed311a628519f9c79c",
+}
+
+# The R1 identity includes all of photo.py. Only that source changed among
+# its hashed inputs. Compared with 560f258 using the original input settings,
+# the synthetic Bayer decode and 24 renders (RGB and Bayer, three camera
+# paths, two observers, grain on/off) were bit-identical. Other research
+# revisions retain their original pins pending their own input checks.
+HOST = {
+    **HOST_AT_560F258,
+    "665566fe2bb4fbaff17167a50be8bf2070453765d6f7fdfcb45ef3f77265e0cd":
+        "96076f776bff79e36eb6abca4ee2a84d97a30cc32e85bc33bc79058a45dd5561",
 }

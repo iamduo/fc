@@ -304,7 +304,7 @@ class DarkroomEngine(
         val anchor: Double? = null,
         val hasCameraCurve: Boolean = false,
         val highlightRecovery: Boolean = false,
-        val bayerChromaClean: Boolean = false,
+        val rawNoiseMode: Int = 0,
         val rawBradford: Boolean = false,
         val lensShadingMilli: Int = 0,
     ) {
@@ -314,7 +314,11 @@ class DarkroomEngine(
             (anchor?.let { "-ev${java.lang.Double.doubleToLongBits(it).toULong().toString(16)}" } ?: "") +
             (if (hasCameraCurve) "-p${RAWExposure.CURRENT_PROFILE_VERSION}" else "") +
             (if (highlightRecovery) "-hr" else "") +
-            (if (bayerChromaClean) "-bcc" else "") +
+            (when (rawNoiseMode) {
+                0 -> ""
+                1 -> "-bcc"
+                else -> "-nr$rawNoiseMode"
+            }) +
             (if (rawBradford) "-br" else "") +
             (if (lensShadingMilli > 0) "-ls$lensShadingMilli" else "")
     }
@@ -696,13 +700,13 @@ class DarkroomEngine(
             val defaultStock = catalog.stocks.firstOrNull()
             val defaultEdit = Edit()
             val useHR = defaultStock != null && defaultEdit.useHighlightRecovery(defaultStock)
-            val useBCC = defaultEdit.useRawChromaClean(defaultStock)
+            val noiseMode = defaultEdit.rawNoiseMode(defaultStock)
             val useRB = defaultEdit.rawBradford
             val meta = DoubleArray(6)
             val wb = DoubleArray(3)
             val handle = NativeEngine.nativeDecodeRaw(
                 workFile.absolutePath, workingMaxEdge, 0,
-                if (useHR) 1 else 0, if (useBCC) 1 else 0,
+                if (useHR) 1 else 0, noiseMode,
                 if (useRB) 1 else 0, 0f,
                 profile.anchor, curveArr, meta, wb,
             )
@@ -721,7 +725,7 @@ class DarkroomEngine(
             saveWorkingToDisk(
                 WorkingKey(
                     id, false, anchor, hasCameraCurve = curveArr != null,
-                    highlightRecovery = useHR, bayerChromaClean = useBCC,
+                    highlightRecovery = useHR, rawNoiseMode = noiseMode,
                     rawBradford = useRB,
                 ),
                 working, width, height, anchor, sourceSize, validWb,
@@ -851,7 +855,7 @@ class DarkroomEngine(
         val stock = catalog.stocks.getOrNull(edit.index)
         val daylightGate = needsDaylightGate(f, edit)
         val useHR = isRaw && stock != null && edit.useHighlightRecovery(stock)
-        val useBCC = isRaw && edit.useRawChromaClean(stock)
+        val noiseMode = if (isRaw) edit.rawNoiseMode(stock) else 0
         val useRB = isRaw && edit.rawBradford
         val lsMilli = if (isRaw) kotlin.math.round(edit.lensShading.coerceIn(0.0, 1.0) * 1000.0).toInt() else 0
         val camExp = edit.cameraExposure(f, catalog)
@@ -859,7 +863,7 @@ class DarkroomEngine(
         val targetAnchor = if (isRaw) edit.inputAnchor(f, catalog) else null
         val key = WorkingKey(
             f.id, daylightGate, targetAnchor, hasCameraCurve = curveArr != null,
-            highlightRecovery = useHR, bayerChromaClean = useBCC,
+            highlightRecovery = useHR, rawNoiseMode = noiseMode,
             rawBradford = useRB, lensShadingMilli = lsMilli,
         )
         synchronized(workingCache) {
@@ -907,7 +911,7 @@ class DarkroomEngine(
                     val wb = DoubleArray(3)
                     val handle = NativeEngine.nativeDecodeRaw(
                         file.absolutePath, workingMaxEdge, if (daylightGate) 1 else 0,
-                        if (useHR) 1 else 0, if (useBCC) 1 else 0,
+                        if (useHR) 1 else 0, noiseMode,
                         if (useRB) 1 else 0, lsMilli / 1000f,
                         targetAnchor ?: Double.NaN, curveArr, meta, wb,
                     )
@@ -1094,7 +1098,7 @@ class DarkroomEngine(
             f.id, needsDaylightGate(f, edit), wn.anchor,
             hasCameraCurve = edit.cameraExposure(f, catalog).curve != null,
             highlightRecovery = f.isRaw(catalog) && edit.useHighlightRecovery(stock),
-            bayerChromaClean = f.isRaw(catalog) && edit.useRawChromaClean(stock),
+            rawNoiseMode = if (f.isRaw(catalog)) edit.rawNoiseMode(stock) else 0,
             rawBradford = f.isRaw(catalog) && edit.rawBradford,
             lensShadingMilli = if (f.isRaw(catalog)) kotlin.math.round(edit.lensShading.coerceIn(0.0, 1.0) * 1000.0).toInt() else 0,
         ).name
@@ -1383,12 +1387,12 @@ class DarkroomEngine(
             val handle = if (f.isRaw(catalog)) {
                 val stock = catalog.stocks.getOrNull(edit.index)
                 val useHR = stock != null && edit.useHighlightRecovery(stock)
-                val useBCC = edit.useRawChromaClean(stock)
+                val noiseMode = edit.rawNoiseMode(stock)
                 val meta = DoubleArray(6)
                 val curveArr = edit.cameraExposure(f, catalog).curve?.toDoubleArray()
                 val raw = NativeEngine.nativeDecodeRawRegion(
                     file.absolutePath, if (needsDaylightGate(f, edit)) 1 else 0,
-                    if (useHR) 1 else 0, if (useBCC) 1 else 0,
+                    if (useHR) 1 else 0, noiseMode,
                     if (edit.rawBradford) 1 else 0, edit.lensShading.coerceIn(0.0, 1.0).toFloat(),
                     region.x, region.y, region.w, region.h, 0L, wn.anchor, curveArr, meta, DoubleArray(3),
                 )
@@ -1495,7 +1499,7 @@ class DarkroomEngine(
         val camExp = edit.cameraExposure(f, catalog)
         val lsMilli = kotlin.math.round(edit.lensShading.coerceIn(0.0, 1.0) * 1000.0).toInt()
         val exposureKey = "${edit.autoExposure}|${edit.rawExposure.wire}|${edit.rawProfileVersion}|${edit.rawBradford}|$lsMilli|${edit.inputAnchor(f, catalog)}|${camExp.curve != null}"
-        val fidelityKey = "${edit.useAsymmetricDir(stock)}|${edit.useTwoPopGrain(stock)}|${edit.useHighlightRecovery(stock)}|${f.isRaw(catalog) && edit.useRawChromaClean(stock)}"
+        val fidelityKey = "${edit.useAsymmetricDir(stock)}|${edit.useTwoPopGrain(stock)}|${edit.useHighlightRecovery(stock)}|${if (f.isRaw(catalog)) edit.rawNoiseMode(stock) else 0}"
         val key = sha256Hex("${f.id}|${stock.id}|${edit.paper}|${edit.lens?.code}|${edit.crop}|${edit.manual}|${edit.oneLight}|$exposureKey|$fidelityKey$outputKey").take(20)
         val file = File(thumbCacheDir, "$key.jpg")
         if (file.exists()) {
@@ -1718,7 +1722,7 @@ class DarkroomEngine(
                     val handle = NativeEngine.nativeDecodeRaw(
                         sourceFile.absolutePath, 0, if (dg) 1 else 0,
                         if (edit.useHighlightRecovery(stock)) 1 else 0,
-                        if (edit.useRawChromaClean(stock)) 1 else 0,
+                        edit.rawNoiseMode(stock),
                         if (edit.rawBradford) 1 else 0, edit.lensShading.coerceIn(0.0, 1.0).toFloat(),
                         targetAnchor ?: Double.NaN, camExp.curve?.toDoubleArray(), meta, wb,
                     )
@@ -1873,7 +1877,7 @@ class DarkroomEngine(
             val handle = NativeEngine.nativeDecodeRaw(
                 sourceFile.absolutePath, 0, if (dg) 1 else 0,
                 if (effectiveEdit.useHighlightRecovery(stock)) 1 else 0,
-                if (effectiveEdit.useRawChromaClean(stock)) 1 else 0,
+                effectiveEdit.rawNoiseMode(stock),
                 if (effectiveEdit.rawBradford) 1 else 0, effectiveEdit.lensShading.coerceIn(0.0, 1.0).toFloat(),
                 targetAnchor, curveArr, meta, wb,
             )
